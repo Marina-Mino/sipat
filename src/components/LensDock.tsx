@@ -17,6 +17,13 @@ interface LensDockProps {
 const LENS_ORDER: LensId[] = ["ela", "coverup", "noise", "chroma"];
 const MODE_ORDER: ViewMode[] = ["loupe", "split", "full"];
 
+const LIQUID_SPRING = {
+  type: "spring" as const,
+  stiffness: 420,
+  damping: 28,
+  mass: 0.72,
+};
+
 export function LensDock({
   activeLens,
   viewMode,
@@ -27,15 +34,19 @@ export function LensDock({
   onChangeGain,
 }: LensDockProps) {
   const t = MESSAGES[locale];
+  const gainPct = Math.round(((gain - 6) / (48 - 6)) * 100);
 
   return (
-    <div
-      className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-lg border border-white/10 bg-[var(--bg-dock)] backdrop-blur-md shadow-[0_14px_36px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] select-none"
+    <motion.div
+      initial={{ opacity: 0, y: 12, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={LIQUID_SPRING}
+      className="pointer-events-auto ios-glass-dock flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-full select-none"
       role="toolbar"
       aria-label="Forensic lens controls"
     >
-      {/* 4 Forensic Lenses */}
-      <div className="flex items-center gap-0.5">
+      {/* 4 Forensic Lenses with sliding green liquid-glass bubble */}
+      <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-black/25">
         {LENS_ORDER.map((lens, idx) => {
           const isActive = activeLens === lens;
           return (
@@ -45,17 +56,17 @@ export function LensDock({
               type="button"
               title={`${t.lenses[lens].hint} (${idx + 1})`}
               onClick={() => onSelectLens(lens)}
-              className={`relative px-2.5 py-1 text-[12px] font-medium rounded-md transition-colors cursor-pointer ${
+              className={`relative px-3 py-1 text-[12px] font-medium rounded-full transition-colors cursor-pointer ${
                 isActive
-                  ? "text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "text-[#F8F8F8]"
+                  : "text-[var(--text-secondary)] hover:text-white"
               }`}
             >
               {isActive && (
                 <motion.span
-                  layoutId="active-lens-pill"
-                  transition={{ type: "spring", stiffness: 520, damping: 38 }}
-                  className="absolute inset-0 rounded-md bg-[#222936] border border-white/12"
+                  layoutId="active-lens-bubble"
+                  transition={LIQUID_SPRING}
+                  className="absolute inset-0 rounded-full ios-green-bubble"
                 />
               )}
               <span className="relative z-10">{t.lenses[lens].label}</span>
@@ -64,10 +75,10 @@ export function LensDock({
         })}
       </div>
 
-      <span className="hidden sm:block h-4 w-px bg-[var(--border-hairline)]" />
+      <span className="hidden sm:block h-4 w-px bg-white/[0.12]" />
 
-      {/* 3 Viewing Modes */}
-      <div className="flex items-center gap-0.5">
+      {/* 3 Viewing Modes with matching liquid bubble */}
+      <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-black/25">
         {MODE_ORDER.map((mode) => {
           const isActive = viewMode === mode;
           return (
@@ -76,17 +87,17 @@ export function LensDock({
               id={`mode-btn-${mode}`}
               type="button"
               onClick={() => onSelectMode(mode)}
-              className={`relative px-2 py-1 text-[12px] font-medium rounded-md transition-colors cursor-pointer ${
+              className={`relative px-2.5 py-1 text-[12px] font-medium rounded-full transition-colors cursor-pointer ${
                 isActive
-                  ? "text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "text-[#F8F8F8]"
+                  : "text-[var(--text-secondary)] hover:text-white"
               }`}
             >
               {isActive && (
                 <motion.span
-                  layoutId="active-mode-pill"
-                  transition={{ type: "spring", stiffness: 520, damping: 38 }}
-                  className="absolute inset-0 rounded-md bg-white/[0.08]"
+                  layoutId="active-mode-bubble"
+                  transition={LIQUID_SPRING}
+                  className="absolute inset-0 rounded-full bg-[#5DD62C]/22 border border-[#5DD62C]/45 shadow-[inset_0_1px_1px_rgba(255,255,255,0.28)]"
                 />
               )}
               <span className="relative z-10">{t.modes[mode]}</span>
@@ -95,10 +106,10 @@ export function LensDock({
         })}
       </div>
 
-      <span className="hidden sm:block h-4 w-px bg-[var(--border-hairline)]" />
+      <span className="hidden sm:block h-4 w-px bg-white/[0.12]" />
 
-      {/* Precision Gain Slider */}
-      <label className="flex items-center gap-2 pl-1 pr-1.5 text-[12px] text-[var(--text-secondary)]">
+      {/* Glowing green-filled precision Gain slider */}
+      <label className="flex items-center gap-2 pl-1 pr-2 text-[12px] font-medium text-[var(--text-secondary)]">
         <span>{t.gain}</span>
         <input
           id="gain-slider"
@@ -108,13 +119,16 @@ export function LensDock({
           step={1}
           value={gain}
           onChange={(e) => onChangeGain(Number(e.target.value))}
+          style={{
+            background: `linear-gradient(90deg, #5DD62C 0%, #5DD62C ${gainPct}%, rgba(255,255,255,0.16) ${gainPct}%, rgba(255,255,255,0.16) 100%)`,
+          }}
           className="sipat-slider w-20 sm:w-24"
           aria-label="Forensic filter gain"
         />
-        <span className="font-mono tabular-nums text-[11px] text-[var(--text-muted)] w-7 text-right">
+        <span className="tabular-nums text-[11.5px] font-semibold text-[#C8F5B6] w-7 text-right">
           {gain}×
         </span>
       </label>
-    </div>
+    </motion.div>
   );
 }

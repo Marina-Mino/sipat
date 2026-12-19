@@ -3,7 +3,7 @@ import type { LensId } from "../forensics/types";
 export type Locale = "en" | "fil";
 
 export interface Messages {
-  localOnly: string;
+  demoSamplesTitle: string;
   demoTampered: string;
   demoAuthentic: string;
   demoViral: string;
@@ -26,6 +26,8 @@ export interface Messages {
     suspicious: (count: number) => string;
     strong: (count: number) => string;
     honestFootnote: string;
+    badgeClean: string;
+    badgeAlert: string;
   };
   sections: {
     hotspots: string;
@@ -62,8 +64,8 @@ export interface Messages {
 
 export const MESSAGES: Record<Locale, Messages> = {
   en: {
-    localOnly: "Local only",
-    demoTampered: "Tampered 15k",
+    demoSamplesTitle: "Samples",
+    demoTampered: "Tampered",
     demoAuthentic: "Authentic",
     demoViral: "Viral card",
     upload: "Upload",
@@ -71,7 +73,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     exportProof: "Export proof",
     dropToInspect: "Drop screenshot to inspect locally",
     dropSubtitle: "PNG, JPEG, or WebP · Zero bytes leave your browser",
-    analyzingPixels: "Running forensic filters…",
+    analyzingPixels: "Scanning pixels…",
     runningOcr: "Running local WASM OCR…",
     lenses: {
       ela: {
@@ -107,6 +109,8 @@ export const MESSAGES: Record<Locale, Messages> = {
           : `${n} manipulation signals found`,
       honestFootnote:
         "DevTools or HTML clones can appear pixel-clean. Always verify funds inside your wallet app.",
+      badgeClean: "Verified clean",
+      badgeAlert: "Signals detected",
     },
     sections: {
       hotspots: "Pixel hotspots",
@@ -144,8 +148,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     proofFooter: "Inspected locally with Sipat · Zero uploads",
   },
   fil: {
-    localOnly: "Lokal lang",
-    demoTampered: "Edited 15k",
+    demoSamplesTitle: "Mga Sample",
+    demoTampered: "Edited",
     demoAuthentic: "Totoo",
     demoViral: "Viral card",
     upload: "Mag-upload",
@@ -191,6 +195,8 @@ export const MESSAGES: Record<Locale, Messages> = {
           : `${n} matibay na senyales ng edit`,
       honestFootnote:
         "Puwedeng malinis sa pixel ang HTML clone. Laging i-check ang balance sa mismong app.",
+      badgeClean: "Walang edit",
+      badgeAlert: "May senyales",
     },
     sections: {
       hotspots: "Pixel hotspots",

@@ -3,10 +3,15 @@
 import { useState } from "react";
 import {
   AlertTriangle,
-  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Crosshair,
+  FileCode2,
   Loader2,
+  ReceiptText,
+  ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
 import type { HotspotPin, LensId } from "@/lib/forensics/types";
 import type { MetadataReport } from "@/lib/metadata";
@@ -42,9 +47,9 @@ function formatPeso(v: number | null): string {
 function BaselineMicroIcon({ drifted }: { drifted: boolean }) {
   return (
     <svg
-      width="26"
+      width="24"
       height="14"
-      viewBox="0 0 26 14"
+      viewBox="0 0 24 14"
       fill="none"
       aria-hidden="true"
       className="shrink-0"
@@ -52,31 +57,67 @@ function BaselineMicroIcon({ drifted }: { drifted: boolean }) {
       <line
         x1="1"
         y1="10.5"
-        x2="12"
+        x2="11"
         y2="10.5"
-        stroke={drifted ? "#F43F5E" : "#10B981"}
-        strokeWidth="1.4"
+        stroke={drifted ? "#FB4B67" : "#5DD62C"}
+        strokeWidth="1.6"
         strokeDasharray="2 1.5"
       />
       <line
-        x1="14"
-        y1={drifted ? "6.5" : "10.5"}
-        x2="25"
-        y2={drifted ? "6.5" : "10.5"}
-        stroke="#9AA3B2"
-        strokeWidth="1.4"
+        x1="13"
+        y1={drifted ? "6" : "10.5"}
+        x2="23"
+        y2={drifted ? "6" : "10.5"}
+        stroke="#A8B2A5"
+        strokeWidth="1.6"
       />
       {drifted && (
         <line
-          x1="13"
-          y1="6.5"
-          x2="13"
+          x1="12"
+          y1="6"
+          x2="12"
           y2="10.5"
-          stroke="#F43F5E"
-          strokeWidth="1.1"
+          stroke="#FB4B67"
+          strokeWidth="1.25"
         />
       )}
     </svg>
+  );
+}
+
+function StatusPill({
+  status,
+}: {
+  status: "alert" | "clean" | "neutral" | "loading";
+}) {
+  if (status === "loading") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-white/[0.06] text-[var(--text-secondary)]">
+        <Loader2 className="w-2.5 h-2.5 animate-spin text-[#5DD62C]" />
+        OCR
+      </span>
+    );
+  }
+  if (status === "alert") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#FB4B67]/16 border border-[#FB4B67]/35 text-[#FF8CA0]">
+        <AlertTriangle className="w-2.5 h-2.5" />
+        Flagged
+      </span>
+    );
+  }
+  if (status === "clean") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#5DD62C]/14 border border-[#5DD62C]/35 text-[#9AF075]">
+        <CheckCircle2 className="w-2.5 h-2.5" />
+        Clear
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-white/[0.05] text-[var(--text-muted)]">
+      N/A
+    </span>
   );
 }
 
@@ -103,16 +144,6 @@ export function EvidenceDrawer({
         ? t.verdict.strong(signalCount)
         : t.verdict.suspicious(signalCount);
 
-  const verdictDot =
-    verdictLevel === "strong"
-      ? "bg-[#F43F5E]"
-      : verdictLevel === "suspicious"
-        ? "bg-[#F59E0B]"
-        : "bg-[#10B981]";
-
-  const maxHotspotZ = hotspots[0]?.zScore ?? 0;
-  const hotspotBarPct = Math.min(100, Math.round((maxHotspotZ / 5) * 100));
-
   const hasMetadataAlert = Boolean(metadata?.hasSuspiciousSignal);
   const hasReceiptAlert = (receipt?.findings.length ?? 0) > 0;
   const hasBaselineAlert = (baseline?.anomalies.length ?? 0) > 0;
@@ -123,80 +154,109 @@ export function EvidenceDrawer({
       aria-label="Forensic evidence inspector"
       className={`${
         open ? "translate-x-0" : "translate-x-full lg:translate-x-0"
-      } fixed lg:static right-0 top-12 bottom-0 w-[332px] xl:w-[348px] shrink-0 bg-[var(--bg-chrome)] border-l border-[var(--border-hairline)] flex flex-col transition-transform duration-200 z-30`}
+      } fixed lg:static right-0 top-13 bottom-0 w-[356px] xl:w-[376px] shrink-0 bg-[#0D100D] border-l border-white/[0.08] flex flex-col transition-transform duration-200 z-30`}
     >
-      {/* Top Verdict Band */}
-      <div className="px-5 py-4 border-b border-[var(--border-hairline)]">
-        <div className="flex items-center gap-2.5">
-          <span className={`w-2 h-2 rounded-full shrink-0 ${verdictDot}`} />
-          <h1 className="text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)] leading-snug">
-            {verdictText}
-          </h1>
-        </div>
-        <div className="mt-1.5 flex items-center justify-between gap-2">
-          <p
-            className="text-[11.5px] font-mono text-[var(--text-muted)] truncate"
-            title={fileName}
-          >
-            {fileName}
-          </p>
-          {isOcrRunning && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] shrink-0">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              OCR
-            </span>
-          )}
+      {/* Highlighted Frosted Green-Glass Verdict Hero Panel */}
+      <div className="p-3 pb-1.5 shrink-0">
+        <div className="verdict-green-glass rounded-2xl p-3.5 relative overflow-hidden">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-black/35 border border-[#5DD62C]/40 text-[#C8F7B5]">
+                {verdictLevel === "clean" ? (
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#5DD62C]" />
+                ) : (
+                  <ShieldAlert className="w-3.5 h-3.5 text-[#FB4B67]" />
+                )}
+                <span>
+                  {verdictLevel === "clean"
+                    ? t.verdict.badgeClean
+                    : t.verdict.badgeAlert}
+                </span>
+              </div>
+
+              <h1 className="mt-1.5 font-display text-[16.5px] font-bold tracking-[-0.02em] text-[#F8F8F8] leading-snug">
+                {verdictText}
+              </h1>
+
+              <p
+                className="mt-0.5 text-[11.5px] text-[#C2D4BC]/80 truncate"
+                title={fileName}
+              >
+                {fileName}
+              </p>
+            </div>
+
+            {/* Bold Signal Counter Readout */}
+            <div
+              className={`shrink-0 w-10 h-10 rounded-xl flex flex-col items-center justify-center border tabular-nums ${
+                verdictLevel === "clean"
+                  ? "bg-[#5DD62C]/20 border-[#5DD62C]/55 text-[#B4F896]"
+                  : "bg-[#FB4B67]/20 border-[#FB4B67]/50 text-[#FFD0D8]"
+              }`}
+            >
+              <span className="font-display text-[18px] font-bold leading-none">
+                {signalCount}
+              </span>
+              <span className="text-[8.5px] font-medium opacity-80 mt-0.5">
+                {isOcrRunning ? "…" : "SIG"}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* 4 Flat Hairline-Separated Proof Sections (zero nested card clutter) */}
-      <div className="flex-1 overflow-y-auto sipat-scroll divide-y divide-[var(--border-hairline)]">
+      {/* Structured, High-Clarity Forensic Report Modules */}
+      <div className="flex-1 overflow-y-auto sipat-scroll px-3 py-1.5 space-y-2">
         {/* 1. Pixel Hotspots */}
-        <section className="px-5 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[13px] font-medium text-[var(--text-primary)]">
-              {t.sections.hotspots}
-            </h2>
-            <div className="w-14 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  hotspots.length > 0 ? "bg-[#F43F5E]" : "bg-[#10B981]/60"
+        <section
+          className={`rounded-xl p-3 border transition-colors ${
+            hotspots.length > 0
+              ? "bg-[#151815] border-[#FB4B67]/25"
+              : "bg-[#141714] border-white/[0.07]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Crosshair
+                className={`w-3.5 h-3.5 ${
+                  hotspots.length > 0 ? "text-[#FB4B67]" : "text-[#5DD62C]"
                 }`}
-                style={{
-                  width: hotspots.length > 0 ? `${Math.max(24, hotspotBarPct)}%` : "12%",
-                }}
               />
+              <h2 className="text-[13px] font-semibold text-[#F8F8F8]">
+                {t.sections.hotspots}
+              </h2>
             </div>
+            <StatusPill status={hotspots.length > 0 ? "alert" : "clean"} />
           </div>
 
-          <p className="mt-1.5 text-[12px] font-mono text-[var(--text-secondary)]">
+          <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)] leading-snug">
             {hotspots.length > 0
               ? t.hotspotsFound(hotspots.length)
               : t.hotspotsEmpty}
           </p>
 
           {hotspots.length > 0 && (
-            <div className="mt-2.5 space-y-1">
+            <div className="mt-2.5 space-y-1.5">
               {hotspots.map((pin, i) => (
                 <button
                   key={pin.id}
                   type="button"
                   onClick={() => onFocusCoordinate(pin.cx, pin.cy, pin.lens)}
-                  className="w-full flex items-center justify-between gap-2 px-2 py-1.5 -mx-2 rounded-md text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] hover:border-[#5DD62C]/45 hover:bg-[#5DD62C]/[0.07] transition-all text-left cursor-pointer"
                 >
-                  <span className="inline-flex items-center gap-2 text-[12px] text-[var(--text-primary)]">
+                  <span className="inline-flex items-center gap-2 text-[12px] font-medium text-[#F8F8F8]">
                     <span
-                      className={`w-4 h-4 rounded-full text-[10px] font-mono font-semibold flex items-center justify-center ${
+                      className={`w-4 h-4 rounded-full text-[10px] font-semibold flex items-center justify-center ${
                         pin.severity === "high"
-                          ? "bg-[#F43F5E] text-white"
-                          : "bg-[#F59E0B] text-[#090B0E]"
+                          ? "bg-[#FB4B67] text-white"
+                          : "bg-[#5DD62C] text-[#090F07]"
                       }`}
                     >
                       {i + 1}
                     </span>
-                    <span>{t.lenses[pin.lens].label} outlier</span>
+                    <span>{t.lenses[pin.lens].label} anomaly</span>
                   </span>
-                  <span className="text-[11.5px] font-mono tabular-nums text-[var(--text-muted)]">
+                  <span className="text-[11.5px] font-semibold tabular-nums text-[#C8F5B6]">
                     z={pin.zScore.toFixed(1)}
                   </span>
                 </button>
@@ -205,62 +265,77 @@ export function EvidenceDrawer({
           )}
 
           {isPng && (
-            <p className="mt-2.5 text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+            <p className="mt-2 text-[11.5px] text-[var(--text-muted)] leading-relaxed">
               {t.pngElaNote}
             </p>
           )}
         </section>
 
         {/* 2. Binary & Metadata Walker */}
-        <section className="px-5 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[13px] font-medium text-[var(--text-primary)]">
-              {t.sections.metadata}
-            </h2>
-            {hasMetadataAlert ? (
-              <AlertTriangle className="w-3.5 h-3.5 text-[#F43F5E] shrink-0" />
-            ) : (
-              <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
-            )}
+        <section
+          className={`rounded-xl p-3 border transition-colors ${
+            hasMetadataAlert
+              ? "bg-[#151815] border-[#FB4B67]/25"
+              : "bg-[#141714] border-white/[0.07]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileCode2
+                className={`w-3.5 h-3.5 ${
+                  hasMetadataAlert ? "text-[#FB4B67]" : "text-[#5DD62C]"
+                }`}
+              />
+              <h2 className="text-[13px] font-semibold text-[#F8F8F8]">
+                {t.sections.metadata}
+              </h2>
+            </div>
+            <StatusPill status={hasMetadataAlert ? "alert" : "clean"} />
           </div>
 
           {metadata ? (
-            <div className="mt-1.5 space-y-1.5">
+            <div className="mt-2 space-y-2">
               {metadata.binary.editorHits.length > 0 ? (
                 metadata.binary.editorHits.map((hit, idx) => (
                   <p
                     key={`${hit.editor}-${idx}`}
-                    className="text-[12px] font-mono text-[#FDA4AF] leading-snug"
+                    className="text-[12.5px] font-semibold text-[#FF97AA] leading-snug"
                   >
                     {t.metadataEditorHit(hit.editor, hit.source)}
                   </p>
                 ))
               ) : (
-                <p className="text-[12px] font-mono text-[var(--text-secondary)]">
+                <p className="text-[12.5px] text-[var(--text-secondary)]">
                   {t.metadataClean}
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] font-mono tabular-nums text-[var(--text-muted)]">
-                <span>{metadata.binary.format}</span>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+                <span className="px-2 py-0.5 rounded-md bg-white/[0.05]">
+                  {metadata.binary.format}
+                </span>
                 {metadata.binary.width && metadata.binary.height && (
-                  <span>
+                  <span className="px-2 py-0.5 rounded-md bg-white/[0.05]">
                     {metadata.binary.width}×{metadata.binary.height}
                   </span>
                 )}
                 {metadata.binary.jpegEstimatedQuality !== null && (
-                  <span>~Q{metadata.binary.jpegEstimatedQuality}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-white/[0.05]">
+                    ~Q{metadata.binary.jpegEstimatedQuality}
+                  </span>
                 )}
-                <span>{(metadata.binary.fileSize / 1024).toFixed(1)} KB</span>
+                <span className="px-2 py-0.5 rounded-md bg-white/[0.05]">
+                  {(metadata.binary.fileSize / 1024).toFixed(1)} KB
+                </span>
               </div>
 
               {metadata.binary.segments.length > 0 && (
-                <div className="pt-1">
+                <div>
                   <button
                     id="toggle-raw-segments-btn"
                     type="button"
                     onClick={() => setShowRawChunks((s) => !s)}
-                    className="inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--text-muted)] hover:text-[#5DD62C] transition-colors cursor-pointer"
                   >
                     {showRawChunks ? (
                       <ChevronDown className="w-3.5 h-3.5" />
@@ -271,22 +346,22 @@ export function EvidenceDrawer({
                   </button>
 
                   {showRawChunks && (
-                    <div className="mt-2 max-h-40 overflow-y-auto sipat-scroll border-t border-[var(--border-hairline)] pt-2 space-y-1">
+                    <div className="mt-2 max-h-32 overflow-y-auto sipat-scroll rounded-lg bg-black/35 border border-white/[0.06] p-2 space-y-1">
                       {metadata.binary.segments.map((seg, idx) => (
                         <div
                           key={`${seg.code}-${seg.offset}-${idx}`}
-                          className="flex items-baseline justify-between gap-2 text-[11px] font-mono tabular-nums"
+                          className="flex items-baseline justify-between gap-2 text-[10.5px] font-mono tabular-nums"
                         >
-                          <span className="text-[var(--text-secondary)] shrink-0">
+                          <span className="text-[#9AF075] shrink-0">
                             {seg.code}
                           </span>
                           <span
-                            className="text-[var(--text-muted)] truncate flex-1"
+                            className="text-[var(--text-secondary)] truncate flex-1"
                             title={seg.preview ?? seg.label}
                           >
                             {seg.preview ?? seg.label}
                           </span>
-                          <span className="text-[var(--text-muted)]/70 shrink-0">
+                          <span className="text-[var(--text-muted)] shrink-0">
                             @{seg.offset}
                           </span>
                         </div>
@@ -297,33 +372,52 @@ export function EvidenceDrawer({
               )}
             </div>
           ) : (
-            <p className="mt-1.5 text-[12px] font-mono text-[var(--text-muted)]">
-              —
-            </p>
+            <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)]">—</p>
           )}
         </section>
 
         {/* 3. Receipt Math Audit */}
-        <section className="px-5 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[13px] font-medium text-[var(--text-primary)]">
-              {t.sections.receipt}
-            </h2>
-            {isOcrRunning ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--text-muted)]" />
-            ) : hasReceiptAlert ? (
-              <AlertTriangle className="w-3.5 h-3.5 text-[#F43F5E] shrink-0" />
-            ) : receipt?.isReceipt ? (
-              <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
-            ) : null}
+        <section
+          className={`rounded-xl p-3 border transition-colors ${
+            hasReceiptAlert
+              ? "bg-[#151815] border-[#FB4B67]/25"
+              : "bg-[#141714] border-white/[0.07]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ReceiptText
+                className={`w-3.5 h-3.5 ${
+                  hasReceiptAlert
+                    ? "text-[#FB4B67]"
+                    : receipt?.isReceipt
+                      ? "text-[#5DD62C]"
+                      : "text-[var(--text-muted)]"
+                }`}
+              />
+              <h2 className="text-[13px] font-semibold text-[#F8F8F8]">
+                {t.sections.receipt}
+              </h2>
+            </div>
+            <StatusPill
+              status={
+                isOcrRunning && !receipt
+                  ? "loading"
+                  : hasReceiptAlert
+                    ? "alert"
+                    : receipt?.isReceipt
+                      ? "clean"
+                      : "neutral"
+              }
+            />
           </div>
 
           {isOcrRunning && !receipt ? (
-            <p className="mt-1.5 text-[12px] font-mono text-[var(--text-muted)]">
+            <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)]">
               {t.runningOcr}
             </p>
           ) : receipt && receipt.isReceipt ? (
-            <div className="mt-2 space-y-2">
+            <div className="mt-2 space-y-2.5">
               {receipt.findings.length > 0 ? (
                 receipt.findings.map((finding) => {
                   const text =
@@ -347,21 +441,21 @@ export function EvidenceDrawer({
                           );
                         }
                       }}
-                      className="block w-full text-left text-[12px] font-mono text-[#FDA4AF] hover:text-white transition-colors cursor-pointer"
+                      className="block w-full text-left px-2.5 py-2 rounded-lg bg-[#FB4B67]/12 border border-[#FB4B67]/30 text-[12.5px] font-semibold text-[#FF97AA] hover:bg-[#FB4B67]/18 transition-colors cursor-pointer tabular-nums"
                     >
                       {text}
                     </button>
                   );
                 })
               ) : (
-                <p className="text-[12px] font-mono text-[var(--text-secondary)]">
+                <p className="text-[12.5px] text-[var(--text-secondary)]">
                   {t.receiptClean}
                 </p>
               )}
 
-              <dl className="grid grid-cols-2 gap-y-1 text-[11.5px] font-mono tabular-nums pt-0.5">
+              <dl className="grid grid-cols-2 gap-y-1.5 text-[12px] tabular-nums pt-0.5">
                 <dt className="text-[var(--text-muted)]">Amount</dt>
-                <dd className="text-right text-[var(--text-secondary)]">
+                <dd className="text-right font-semibold text-[#F8F8F8]">
                   {formatPeso(receipt.amount)}
                 </dd>
                 <dt className="text-[var(--text-muted)]">Fee</dt>
@@ -370,10 +464,8 @@ export function EvidenceDrawer({
                 </dd>
                 <dt className="text-[var(--text-muted)]">Total</dt>
                 <dd
-                  className={`text-right ${
-                    hasReceiptAlert
-                      ? "text-[#FDA4AF] font-semibold"
-                      : "text-[var(--text-secondary)]"
+                  className={`text-right font-semibold ${
+                    hasReceiptAlert ? "text-[#FF97AA]" : "text-[#F8F8F8]"
                   }`}
                 >
                   {formatPeso(receipt.total)}
@@ -389,27 +481,44 @@ export function EvidenceDrawer({
               </dl>
             </div>
           ) : (
-            <p className="mt-1.5 text-[12px] font-mono text-[var(--text-muted)]">
+            <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)]">
               {t.receiptNotDetected}
             </p>
           )}
         </section>
 
         {/* 4. Typography Baseline Alignment */}
-        <section className="px-5 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[13px] font-medium text-[var(--text-primary)]">
-              {t.sections.baseline}
-            </h2>
-            <BaselineMicroIcon drifted={hasBaselineAlert} />
+        <section
+          className={`rounded-xl p-3.5 border transition-colors ${
+            hasBaselineAlert
+              ? "bg-[#151815] border-[#FB4B67]/25"
+              : "bg-[#141714] border-white/[0.07]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BaselineMicroIcon drifted={hasBaselineAlert} />
+              <h2 className="text-[13px] font-semibold text-[#F8F8F8]">
+                {t.sections.baseline}
+              </h2>
+            </div>
+            <StatusPill
+              status={
+                isOcrRunning && !baseline
+                  ? "loading"
+                  : hasBaselineAlert
+                    ? "alert"
+                    : "clean"
+              }
+            />
           </div>
 
           {isOcrRunning && !baseline ? (
-            <p className="mt-1.5 text-[12px] font-mono text-[var(--text-muted)]">
+            <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)]">
               {t.runningOcr}
             </p>
           ) : baseline && baseline.anomalies.length > 0 ? (
-            <div className="mt-1.5 space-y-1">
+            <div className="mt-2 space-y-1.5">
               {baseline.anomalies.map((anom) => (
                 <button
                   key={anom.id}
@@ -417,22 +526,22 @@ export function EvidenceDrawer({
                   onClick={() =>
                     onFocusCoordinate(anom.cx, anom.cy, isPng ? "coverup" : "ela")
                   }
-                  className="block w-full text-left text-[12px] font-mono text-[#FDA4AF] hover:text-white transition-colors cursor-pointer"
+                  className="block w-full text-left px-2.5 py-1.5 rounded-lg bg-[#FB4B67]/12 border border-[#FB4B67]/30 text-[12.5px] font-semibold text-[#FF97AA] hover:bg-[#FB4B67]/18 transition-colors cursor-pointer tabular-nums"
                 >
                   {t.baselineDrift(anom.driftPx, anom.tokenText)}
                 </button>
               ))}
             </div>
           ) : (
-            <p className="mt-1.5 text-[12px] font-mono text-[var(--text-secondary)]">
+            <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)]">
               {t.baselineClean}
             </p>
           )}
         </section>
       </div>
 
-      {/* Honest Scope Footnote */}
-      <div className="px-5 pr-14 py-3 border-t border-[var(--border-hairline)] text-[11px] leading-relaxed text-[var(--text-muted)]">
+      {/* Honest Scope Footnote with clearance for dev-only Agentation button */}
+      <div className="px-4 pr-14 py-2.5 border-t border-white/[0.08] text-[11px] leading-relaxed text-[var(--text-muted)]">
         {t.verdict.honestFootnote}
       </div>
     </aside>

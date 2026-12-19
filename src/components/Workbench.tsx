@@ -23,6 +23,7 @@ import type {
   BaselineAuditResult,
   ReceiptAuditResult,
 } from "@/lib/receipt/types";
+import { DemoSamplesRail } from "./DemoSamplesRail";
 import { EvidenceDrawer } from "./EvidenceDrawer";
 import { ForensicStage, type StagePin } from "./ForensicStage";
 import { LensDock } from "./LensDock";
@@ -649,7 +650,6 @@ export function Workbench() {
         locale={locale}
         isExportDisabled={!originalCanvas || !activeForensicCanvas}
         isDrawerOpen={isDrawerOpen}
-        onSelectDemo={(id) => void handleSelectDemo(id)}
         onUploadFile={(file) => void handleUploadFile(file)}
         onOpenForge={() => setIsForgeOpen(true)}
         onToggleLocale={() => setLocale((l) => (l === "en" ? "fil" : "en"))}
@@ -658,8 +658,17 @@ export function Workbench() {
       />
 
       <main className="relative flex-1 min-h-0 flex overflow-hidden">
-        {/* Left ≥75% Open Darkroom Canvas Stage */}
+        {/* Left ≥75% Dotted Radar Darkroom Stage */}
         <div className="relative flex-1 min-w-0 h-full flex flex-col">
+          {/* Dedicated Demo Samples picture tray separated from header tools */}
+          <div className="pointer-events-auto absolute left-3.5 top-1/2 -translate-y-1/2 z-20">
+            <DemoSamplesRail
+              activeCase={activeCase}
+              locale={locale}
+              onSelectDemo={(id) => void handleSelectDemo(id)}
+            />
+          </div>
+
           <ForensicStage
             originalCanvas={originalCanvas}
             forensicCanvas={activeForensicCanvas}
@@ -677,8 +686,8 @@ export function Workbench() {
             hotspots={hotspots}
           />
 
-          {/* Floating Bottom Pill Dock */}
-          <div className="pointer-events-none absolute bottom-4 left-0 right-0 flex justify-center px-3 z-20">
+          {/* Floating iOS Liquid-Glass Pill Dock */}
+          <div className="pointer-events-none absolute bottom-3.5 left-0 right-0 flex justify-center px-3 z-20">
             <LensDock
               activeLens={activeLens}
               viewMode={viewMode}
@@ -691,7 +700,7 @@ export function Workbench() {
           </div>
         </div>
 
-        {/* Right Editorial Evidence Inspector */}
+        {/* Right Highlighted Forensic Evidence Drawer */}
         <EvidenceDrawer
           open={isDrawerOpen}
           locale={locale}

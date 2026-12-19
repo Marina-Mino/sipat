@@ -1,27 +1,28 @@
 @import "tailwindcss";
 
 :root {
-  --bg-stage: #090b0e;
-  --bg-stage-glow: #11151d;
-  --bg-chrome: #101318;
-  --bg-elevated: #161b22;
-  --bg-dock: rgba(16, 19, 24, 0.92);
-  --border-hairline: rgba(255, 255, 255, 0.085);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text-primary: #eef1f5;
-  --text-secondary: #9aa3b2;
-  --text-muted: #667082;
-  --signal-high: #f43f5e;
+  --bg-stage: #0b0c0b;
+  --bg-chrome: #0f110f;
+  --bg-surface: #171917;
+  --bg-elevated: #202320;
+  --radar-green: #5dd62c;
+  --radar-moss: #337418;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-green: rgba(93, 214, 44, 0.28);
+  --text-primary: #f8f8f8;
+  --text-secondary: #a8b2a5;
+  --text-muted: #6c7769;
+  --signal-high: #fb4b67;
   --signal-warn: #f59e0b;
-  --signal-clean: #10b981;
-  --signal-focus: #38bdf8;
+  --signal-clean: #5dd62c;
 }
 
 @theme inline {
   --color-background: var(--bg-stage);
   --color-foreground: var(--text-primary);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-sans-ui);
+  --font-display: var(--font-display-ui);
+  --font-mono: var(--font-mono-ui);
 }
 
 * {
@@ -33,72 +34,164 @@ body {
   height: 100%;
   background-color: var(--bg-stage);
   color: var(--text-primary);
+  font-family: var(--font-sans-ui), system-ui, -apple-system, sans-serif;
 }
 
-/* Subtle studio vignette — zero grid lines, zero neon glow */
-.darkroom-stage {
-  background:
-    radial-gradient(
-      68% 62% at 50% 45%,
-      var(--bg-stage-glow) 0%,
-      var(--bg-stage) 100%
-    );
+.font-display {
+  font-family: var(--font-display-ui), var(--font-sans-ui), sans-serif;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Precision hairline range slider for Gain */
+/* Black & phosphor-green dotted radar gradient backdrop */
+.radar-dotted-stage {
+  background-color: #090a09;
+  background-image:
+    radial-gradient(
+      52% 58% at 52% 46%,
+      rgba(93, 214, 44, 0.14) 0%,
+      rgba(51, 116, 24, 0.08) 38%,
+      rgba(9, 10, 9, 0.96) 82%
+    ),
+    radial-gradient(
+      34% 38% at 88% 84%,
+      rgba(93, 214, 44, 0.12) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      28% 34% at 10% 18%,
+      rgba(51, 116, 24, 0.12) 0%,
+      transparent 72%
+    );
+}
+
+.radar-dot-field {
+  background-image: radial-gradient(
+    rgba(93, 214, 44, 0.24) 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 74% 74% at 50% 48%,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.55) 55%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 74% 74% at 50% 48%,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.55) 55%,
+    transparent 100%
+  );
+}
+
+/* iOS Liquid Glass Dock surface */
+.ios-glass-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(28, 35, 27, 0.72) 0%,
+    rgba(15, 19, 15, 0.84) 100%
+  );
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.72),
+    0 0 28px rgba(93, 214, 44, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(93, 214, 44, 0.12);
+}
+
+/* Liquid green glass active bubble */
+.ios-green-bubble {
+  background: linear-gradient(
+    180deg,
+    rgba(116, 232, 68, 0.34) 0%,
+    rgba(51, 116, 24, 0.58) 100%
+  );
+  border: 1px solid rgba(134, 239, 92, 0.55);
+  box-shadow:
+    0 0 18px rgba(93, 214, 44, 0.34),
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    inset 0 -2px 6px rgba(20, 48, 10, 0.45);
+}
+
+/* Frosted green glass hero verdict panel (Reference 2 inspired) */
+.verdict-green-glass {
+  background:
+    radial-gradient(
+      110% 120% at 88% 12%,
+      rgba(93, 214, 44, 0.32) 0%,
+      rgba(51, 116, 24, 0.26) 44%,
+      rgba(17, 25, 16, 0.92) 100%
+    );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(93, 214, 44, 0.38);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 28px rgba(93, 214, 44, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Smooth slow radar sweep for Sipat logo emblem */
+@keyframes radar-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-radar-spin {
+  animation: radar-spin 5.5s linear infinite;
+  transform-origin: center;
+}
+
+/* Green-accented liquid gain slider */
 input[type="range"].sipat-slider {
   -webkit-appearance: none;
   appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type="range"].sipat-slider::-webkit-slider-runnable-track {
-  height: 2px;
+  height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  cursor: pointer;
 }
 
 input[type="range"].sipat-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 11px;
-  height: 11px;
-  margin-top: -4.5px;
+  width: 13px;
+  height: 13px;
   border-radius: 999px;
-  background: #e5e9f0;
-  border: 1px solid rgba(0, 0, 0, 0.5);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
-  transition: transform 140ms ease, background-color 140ms ease;
+  background: #f8f8f8;
+  border: 2px solid #5dd62c;
+  box-shadow:
+    0 0 10px rgba(93, 214, 44, 0.6),
+    0 2px 4px rgba(0, 0, 0, 0.65);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 input[type="range"].sipat-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-  background: #ffffff;
-}
-
-input[type="range"].sipat-slider::-moz-range-track {
-  height: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  transform: scale(1.18);
 }
 
 input[type="range"].sipat-slider::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
+  width: 13px;
+  height: 13px;
   border-radius: 999px;
-  background: #e5e9f0;
-  border: 1px solid rgba(0, 0, 0, 0.5);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  background: #f8f8f8;
+  border: 2px solid #5dd62c;
+  box-shadow:
+    0 0 10px rgba(93, 214, 44, 0.6),
+    0 2px 4px rgba(0, 0, 0, 0.65);
 }
 
-/* Subtle darkroom scrollbar inside Evidence Drawer */
+/* Clean minimal darkroom scrollbar */
 .sipat-scroll::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
 }
 
 .sipat-scroll::-webkit-scrollbar-track {
@@ -106,10 +199,10 @@ input[type="range"].sipat-slider::-moz-range-thumb {
 }
 
 .sipat-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(93, 214, 44, 0.18);
   border-radius: 999px;
 }
 
 .sipat-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(93, 214, 44, 0.34);
 }
