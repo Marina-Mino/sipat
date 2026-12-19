@@ -1,20 +1,144 @@
 @import "tailwindcss";
 
-:root {
-  --bg-stage: #0b0c0b;
-  --bg-chrome: #0f110f;
-  --bg-surface: #171917;
-  --bg-elevated: #202320;
+:root,
+html.dark {
+  color-scheme: dark;
+  --bg-stage: #090b09;
+  --bg-chrome: #0e110e;
+  --bg-drawer: #0c0f0c;
+  --bg-surface: #151815;
+  --bg-subtle: rgba(255, 255, 255, 0.045);
+  --bg-hover: rgba(93, 214, 44, 0.08);
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f5f7f5;
+  --text-secondary: #9ba599;
+  --text-muted: #657063;
   --radar-green: #5dd62c;
   --radar-moss: #337418;
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-green: rgba(93, 214, 44, 0.28);
-  --text-primary: #f8f8f8;
-  --text-secondary: #a8b2a5;
-  --text-muted: #6c7769;
-  --signal-high: #fb4b67;
+  --radar-ink: #081006;
+  --signal-alert: #fb5b75;
   --signal-warn: #f59e0b;
   --signal-clean: #5dd62c;
+  --dot-color: rgba(93, 214, 44, 0.24);
+  --stage-bloom-a: rgba(93, 214, 44, 0.13);
+  --stage-bloom-b: rgba(51, 116, 24, 0.08);
+  --stage-bloom-corner: rgba(93, 214, 44, 0.1);
+  --ring-stroke: rgba(93, 214, 44, 0.11);
+  --frame-bg: rgba(16, 21, 16, 0.82);
+  --frame-border: rgba(93, 214, 44, 0.24);
+  --frame-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.82),
+    0 0 48px rgba(93, 214, 44, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --tray-bg: rgba(16, 20, 16, 0.82);
+  --tray-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --dock-bg: linear-gradient(
+    180deg,
+    rgba(27, 34, 26, 0.76) 0%,
+    rgba(14, 18, 14, 0.88) 100%
+  );
+  --dock-border: rgba(255, 255, 255, 0.14);
+  --dock-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.7),
+    0 0 26px rgba(93, 214, 44, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --dock-well: rgba(0, 0, 0, 0.28);
+  --bubble-bg: linear-gradient(
+    180deg,
+    rgba(116, 232, 68, 0.34) 0%,
+    rgba(51, 116, 24, 0.58) 100%
+  );
+  --bubble-border: rgba(134, 239, 92, 0.55);
+  --bubble-shadow:
+    0 0 16px rgba(93, 214, 44, 0.3),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  --bubble-text: #f8f8f8;
+  --mode-bubble-bg: rgba(93, 214, 44, 0.2);
+  --mode-bubble-border: rgba(93, 214, 44, 0.42);
+  --verdict-bg: linear-gradient(
+    135deg,
+    rgba(51, 116, 24, 0.28) 0%,
+    rgba(22, 37, 19, 0.72) 55%,
+    rgba(13, 18, 13, 0.96) 100%
+  );
+  --verdict-border: rgba(93, 214, 44, 0.28);
+  --verdict-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --slider-track-rest: rgba(255, 255, 255, 0.16);
+  --modal-bg: #111511;
+  --input-bg: #0a0d0a;
+}
+
+html.light {
+  color-scheme: light;
+  --bg-stage: #f3f6f2;
+  --bg-chrome: #ffffff;
+  --bg-drawer: #fafcf9;
+  --bg-surface: #ffffff;
+  --bg-subtle: rgba(16, 28, 15, 0.045);
+  --bg-hover: rgba(45, 130, 20, 0.07);
+  --border-hairline: rgba(16, 28, 15, 0.09);
+  --border-strong: rgba(16, 28, 15, 0.17);
+  --text-primary: #111711;
+  --text-secondary: #4e5b4c;
+  --text-muted: #748272;
+  --radar-green: #2d8a16;
+  --radar-moss: #236811;
+  --radar-ink: #ffffff;
+  --signal-alert: #d92646;
+  --signal-warn: #c97704;
+  --signal-clean: #1f7d12;
+  --dot-color: rgba(45, 138, 22, 0.2);
+  --stage-bloom-a: rgba(93, 214, 44, 0.14);
+  --stage-bloom-b: rgba(51, 116, 24, 0.06);
+  --stage-bloom-corner: rgba(93, 214, 44, 0.12);
+  --ring-stroke: rgba(45, 138, 22, 0.12);
+  --frame-bg: rgba(255, 255, 255, 0.86);
+  --frame-border: rgba(45, 138, 22, 0.25);
+  --frame-shadow:
+    0 20px 54px rgba(17, 29, 16, 0.11),
+    0 2px 10px rgba(17, 29, 16, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --tray-bg: rgba(255, 255, 255, 0.82);
+  --tray-shadow:
+    0 12px 30px rgba(17, 29, 16, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --dock-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(244, 249, 242, 0.92) 100%
+  );
+  --dock-border: rgba(16, 28, 15, 0.11);
+  --dock-shadow:
+    0 14px 36px rgba(17, 29, 16, 0.13),
+    0 0 20px rgba(93, 214, 44, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --dock-well: rgba(16, 28, 15, 0.055);
+  --bubble-bg: linear-gradient(
+    180deg,
+    rgba(93, 214, 44, 0.92) 0%,
+    rgba(56, 152, 26, 0.96) 100%
+  );
+  --bubble-border: rgba(45, 138, 22, 0.55);
+  --bubble-shadow:
+    0 4px 14px rgba(45, 138, 22, 0.28),
+    inset 0 1px 1px rgba(255, 255, 255, 0.52);
+  --bubble-text: #ffffff;
+  --mode-bubble-bg: rgba(45, 138, 22, 0.13);
+  --mode-bubble-border: rgba(45, 138, 22, 0.3);
+  --verdict-bg: linear-gradient(
+    135deg,
+    rgba(93, 214, 44, 0.18) 0%,
+    rgba(229, 245, 223, 0.86) 58%,
+    rgba(244, 250, 241, 0.96) 100%
+  );
+  --verdict-border: rgba(45, 138, 22, 0.24);
+  --verdict-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --slider-track-rest: rgba(16, 28, 15, 0.14);
+  --modal-bg: #ffffff;
+  --input-bg: #f4f7f3;
 }
 
 @theme inline {
@@ -25,16 +149,13 @@
   --font-mono: var(--font-mono-ui);
 }
 
-* {
-  box-sizing: border-box;
-}
-
 html,
 body {
   height: 100%;
   background-color: var(--bg-stage);
   color: var(--text-primary);
   font-family: var(--font-sans-ui), system-ui, -apple-system, sans-serif;
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
 .font-display {
@@ -45,98 +166,71 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Black & phosphor-green dotted radar gradient backdrop */
+/* Dual-theme dotted radar gradient stage */
 .radar-dotted-stage {
-  background-color: #090a09;
+  background-color: var(--bg-stage);
   background-image:
     radial-gradient(
       52% 58% at 52% 46%,
-      rgba(93, 214, 44, 0.14) 0%,
-      rgba(51, 116, 24, 0.08) 38%,
-      rgba(9, 10, 9, 0.96) 82%
+      var(--stage-bloom-a) 0%,
+      var(--stage-bloom-b) 40%,
+      transparent 82%
     ),
     radial-gradient(
       34% 38% at 88% 84%,
-      rgba(93, 214, 44, 0.12) 0%,
+      var(--stage-bloom-corner) 0%,
       transparent 70%
     ),
     radial-gradient(
       28% 34% at 10% 18%,
-      rgba(51, 116, 24, 0.12) 0%,
+      var(--stage-bloom-b) 0%,
       transparent 72%
     );
 }
 
 .radar-dot-field {
-  background-image: radial-gradient(
-    rgba(93, 214, 44, 0.24) 1px,
-    transparent 1px
-  );
+  background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
   background-size: 20px 20px;
   -webkit-mask-image: radial-gradient(
-    ellipse 74% 74% at 50% 48%,
+    ellipse 76% 76% at 50% 48%,
     rgba(0, 0, 0, 0.95) 0%,
-    rgba(0, 0, 0, 0.55) 55%,
+    rgba(0, 0, 0, 0.52) 56%,
     transparent 100%
   );
   mask-image: radial-gradient(
-    ellipse 74% 74% at 50% 48%,
+    ellipse 76% 76% at 50% 48%,
     rgba(0, 0, 0, 0.95) 0%,
-    rgba(0, 0, 0, 0.55) 55%,
+    rgba(0, 0, 0, 0.52) 56%,
     transparent 100%
   );
 }
 
 /* iOS Liquid Glass Dock surface */
 .ios-glass-dock {
-  background: linear-gradient(
-    180deg,
-    rgba(28, 35, 27, 0.72) 0%,
-    rgba(15, 19, 15, 0.84) 100%
-  );
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.72),
-    0 0 28px rgba(93, 214, 44, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(93, 214, 44, 0.12);
+  background: var(--dock-bg);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid var(--dock-border);
+  box-shadow: var(--dock-shadow);
 }
 
 /* Liquid green glass active bubble */
 .ios-green-bubble {
-  background: linear-gradient(
-    180deg,
-    rgba(116, 232, 68, 0.34) 0%,
-    rgba(51, 116, 24, 0.58) 100%
-  );
-  border: 1px solid rgba(134, 239, 92, 0.55);
-  box-shadow:
-    0 0 18px rgba(93, 214, 44, 0.34),
-    inset 0 1px 1px rgba(255, 255, 255, 0.42),
-    inset 0 -2px 6px rgba(20, 48, 10, 0.45);
+  background: var(--bubble-bg);
+  border: 1px solid var(--bubble-border);
+  box-shadow: var(--bubble-shadow);
 }
 
-/* Frosted green glass hero verdict panel (Reference 2 inspired) */
+/* Clean frosted green glass verdict header */
 .verdict-green-glass {
-  background:
-    radial-gradient(
-      110% 120% at 88% 12%,
-      rgba(93, 214, 44, 0.32) 0%,
-      rgba(51, 116, 24, 0.26) 44%,
-      rgba(17, 25, 16, 0.92) 100%
-    );
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(93, 214, 44, 0.38);
-  box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.45),
-    0 0 28px rgba(93, 214, 44, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: var(--verdict-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--verdict-border);
+  box-shadow: var(--verdict-highlight);
 }
 
-/* Smooth slow radar sweep for Sipat logo emblem */
+/* Smooth radar sweep for Sipat logo emblem */
 @keyframes radar-spin {
   from {
     transform: rotate(0deg);
@@ -151,7 +245,7 @@ body {
   transform-origin: center;
 }
 
-/* Green-accented liquid gain slider */
+/* Precision green gain slider */
 input[type="range"].sipat-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -166,30 +260,26 @@ input[type="range"].sipat-slider::-webkit-slider-thumb {
   width: 13px;
   height: 13px;
   border-radius: 999px;
-  background: #f8f8f8;
-  border: 2px solid #5dd62c;
-  box-shadow:
-    0 0 10px rgba(93, 214, 44, 0.6),
-    0 2px 4px rgba(0, 0, 0, 0.65);
+  background: #ffffff;
+  border: 2px solid var(--radar-green);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
   transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 input[type="range"].sipat-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.18);
+  transform: scale(1.16);
 }
 
 input[type="range"].sipat-slider::-moz-range-thumb {
   width: 13px;
   height: 13px;
   border-radius: 999px;
-  background: #f8f8f8;
-  border: 2px solid #5dd62c;
-  box-shadow:
-    0 0 10px rgba(93, 214, 44, 0.6),
-    0 2px 4px rgba(0, 0, 0, 0.65);
+  background: #ffffff;
+  border: 2px solid var(--radar-green);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
 }
 
-/* Clean minimal darkroom scrollbar */
+/* Minimal scrollbar */
 .sipat-scroll::-webkit-scrollbar {
   width: 5px;
 }
@@ -199,10 +289,10 @@ input[type="range"].sipat-slider::-moz-range-thumb {
 }
 
 .sipat-scroll::-webkit-scrollbar-thumb {
-  background: rgba(93, 214, 44, 0.18);
+  background: rgba(93, 214, 44, 0.24);
   border-radius: 999px;
 }
 
 .sipat-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(93, 214, 44, 0.34);
+  background: rgba(93, 214, 44, 0.42);
 }

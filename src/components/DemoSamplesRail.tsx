@@ -18,9 +18,8 @@ const DEMO_IDS: DemoCaseId[] = [
 ];
 
 /**
- * Dedicated floating thumbnail tray for demo sample pictures — visually
- * separated from TopBar features so users immediately recognize these as
- * clickable example images to try.
+ * Floating left picture tray for clickable demo sample images — cleanly
+ * separated from TopBar features and styled for both Light and Dark themes.
  */
 export function DemoSamplesRail({
   activeCase,
@@ -64,10 +63,17 @@ export function DemoSamplesRail({
   return (
     <aside
       aria-label="Demo sample pictures"
-      className="hidden md:flex flex-col gap-2 w-[104px] p-2 rounded-2xl bg-[#111511]/82 backdrop-blur-xl border border-white/[0.1] shadow-[0_14px_34px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.12)] select-none"
+      style={{
+        backgroundColor: "var(--tray-bg)",
+        boxShadow: "var(--tray-shadow)",
+      }}
+      className="hidden md:flex flex-col gap-2 w-[104px] p-2 rounded-2xl backdrop-blur-xl border border-[var(--border-hairline)] select-none transition-colors"
     >
-      <div className="flex items-center gap-1.5 px-1 pt-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]">
-        <Images className="w-3 h-3 text-[#5DD62C] shrink-0" />
+      <div className="flex items-center gap-1.5 px-1 pt-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+        <Images
+          className="w-3 h-3 shrink-0"
+          style={{ color: "var(--radar-green)" }}
+        />
         <span className="truncate">{t.demoSamplesTitle}</span>
       </div>
 
@@ -81,13 +87,21 @@ export function DemoSamplesRail({
               id={`demo-tab-${id}`}
               type="button"
               onClick={() => onSelectDemo(id)}
+              style={
+                isActive
+                  ? {
+                      borderColor: "var(--radar-green)",
+                      backgroundColor: "var(--bg-hover)",
+                    }
+                  : undefined
+              }
               className={`group flex flex-col items-center gap-1 p-1 rounded-xl border transition-all cursor-pointer ${
                 isActive
-                  ? "bg-[#337418]/30 border-[#5DD62C]/70 shadow-[0_0_16px_rgba(93,214,44,0.22)]"
-                  : "bg-white/[0.03] border-white/[0.07] hover:border-[#5DD62C]/35 hover:bg-white/[0.06]"
+                  ? ""
+                  : "bg-[var(--bg-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
               }`}
             >
-              <div className="relative w-full h-[54px] rounded-lg overflow-hidden bg-[#0B0D0B] border border-white/[0.06]">
+              <div className="relative w-full h-[54px] rounded-lg overflow-hidden bg-[var(--bg-stage)] border border-[var(--border-hairline)]">
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -96,17 +110,20 @@ export function DemoSamplesRail({
                     className="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
                   />
                 ) : (
-                  <div className="w-full h-full bg-white/[0.04] animate-pulse" />
+                  <div className="w-full h-full bg-[var(--bg-subtle)] animate-pulse" />
                 )}
                 {isActive && (
-                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#5DD62C] shadow-[0_0_8px_#5DD62C]" />
+                  <span
+                    className="absolute top-1 right-1 w-2 h-2 rounded-full"
+                    style={{ backgroundColor: "var(--radar-green)" }}
+                  />
                 )}
               </div>
               <span
                 className={`text-[11px] font-medium leading-tight truncate max-w-full ${
                   isActive
-                    ? "text-[#F8F8F8]"
-                    : "text-[var(--text-secondary)] group-hover:text-white"
+                    ? "text-[var(--text-primary)] font-semibold"
+                    : "text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
                 }`}
               >
                 {labels[id]}

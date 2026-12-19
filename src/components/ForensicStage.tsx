@@ -319,7 +319,7 @@ export function ForensicStage({
       {/* Subtle concentric optical radar rings centered behind specimen */}
       <svg
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-75"
         preserveAspectRatio="xMidYMid slice"
         viewBox="0 0 1000 700"
       >
@@ -328,8 +328,7 @@ export function ForensicStage({
           cy="330"
           r="190"
           fill="none"
-          stroke="#5DD62C"
-          strokeOpacity="0.1"
+          stroke="var(--ring-stroke)"
           strokeWidth="1"
           strokeDasharray="3 6"
         />
@@ -338,8 +337,7 @@ export function ForensicStage({
           cy="330"
           r="310"
           fill="none"
-          stroke="#5DD62C"
-          strokeOpacity="0.075"
+          stroke="var(--ring-stroke)"
           strokeWidth="1"
         />
         <circle
@@ -347,8 +345,7 @@ export function ForensicStage({
           cy="330"
           r="430"
           fill="none"
-          stroke="#5DD62C"
-          strokeOpacity="0.045"
+          stroke="var(--ring-stroke)"
           strokeWidth="1"
           strokeDasharray="2 8"
         />
@@ -357,8 +354,7 @@ export function ForensicStage({
           y1="40"
           x2="525"
           y2="620"
-          stroke="#5DD62C"
-          strokeOpacity="0.05"
+          stroke="var(--ring-stroke)"
           strokeWidth="1"
         />
         <line
@@ -366,8 +362,7 @@ export function ForensicStage({
           y1="330"
           x2="890"
           y2="330"
-          stroke="#5DD62C"
-          strokeOpacity="0.05"
+          stroke="var(--ring-stroke)"
           strokeWidth="1"
         />
       </svg>
@@ -375,28 +370,33 @@ export function ForensicStage({
       {/* Precision Optical Specimen Frame */}
       {displaySize.width > 0 ? (
         <div
-          className="relative z-10 p-2 rounded-[18px] bg-[#121612]/80 backdrop-blur-md border border-[#5DD62C]/22"
+          className="relative z-10 p-2 rounded-[18px] backdrop-blur-md border transition-colors"
           style={{
-            boxShadow:
-              "0 28px 72px rgba(0, 0, 0, 0.84), 0 0 54px rgba(93, 214, 44, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
+            backgroundColor: "var(--frame-bg)",
+            borderColor: "var(--frame-border)",
+            boxShadow: "var(--frame-shadow)",
           }}
         >
           {/* 4-corner phosphor-green optical viewfinder brackets */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -top-px -left-px w-4 h-4 rounded-tl-[18px] border-t-2 border-l-2 border-[#5DD62C]/80"
+            style={{ borderColor: "var(--radar-green)" }}
+            className="pointer-events-none absolute -top-px -left-px w-4 h-4 rounded-tl-[18px] border-t-2 border-l-2 opacity-80"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -top-px -right-px w-4 h-4 rounded-tr-[18px] border-t-2 border-r-2 border-[#5DD62C]/80"
+            style={{ borderColor: "var(--radar-green)" }}
+            className="pointer-events-none absolute -top-px -right-px w-4 h-4 rounded-tr-[18px] border-t-2 border-r-2 opacity-80"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-px -left-px w-4 h-4 rounded-bl-[18px] border-b-2 border-l-2 border-[#5DD62C]/80"
+            style={{ borderColor: "var(--radar-green)" }}
+            className="pointer-events-none absolute -bottom-px -left-px w-4 h-4 rounded-bl-[18px] border-b-2 border-l-2 opacity-80"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-px -right-px w-4 h-4 rounded-br-[18px] border-b-2 border-r-2 border-[#5DD62C]/80"
+            style={{ borderColor: "var(--radar-green)" }}
+            className="pointer-events-none absolute -bottom-px -right-px w-4 h-4 rounded-br-[18px] border-b-2 border-r-2 opacity-80"
           />
 
           <div

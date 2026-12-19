@@ -28,7 +28,7 @@ import { EvidenceDrawer } from "./EvidenceDrawer";
 import { ForensicStage, type StagePin } from "./ForensicStage";
 import { LensDock } from "./LensDock";
 import { LiveForgeModal } from "./LiveForgeModal";
-import { TopBar } from "./TopBar";
+import { TopBar, type ThemeMode } from "./TopBar";
 
 const MAX_ANALYSIS_DIM = 1400;
 
@@ -109,6 +109,7 @@ export function Workbench() {
   );
   const [fileName, setFileName] = useState("gcash-receipt-15000.jpg");
   const [locale, setLocale] = useState<Locale>("en");
+  const [theme, setTheme] = useState<ThemeMode>("dark");
   const [activeLens, setActiveLens] = useState<LensId>("ela");
   const [viewMode, setViewMode] = useState<ViewMode>("loupe");
   const [gain, setGain] = useState(22);
@@ -148,6 +149,17 @@ export function Workbench() {
   useEffect(() => {
     gainRef.current = gain;
   }, [gain]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("dark", "light");
+    root.classList.add(theme);
+    try {
+      window.localStorage.setItem("sipat-theme", theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   // Initialize background pixel forensics Web Worker
   useEffect(() => {
@@ -648,11 +660,13 @@ export function Workbench() {
       <TopBar
         activeCase={activeCase}
         locale={locale}
+        theme={theme}
         isExportDisabled={!originalCanvas || !activeForensicCanvas}
         isDrawerOpen={isDrawerOpen}
         onUploadFile={(file) => void handleUploadFile(file)}
         onOpenForge={() => setIsForgeOpen(true)}
         onToggleLocale={() => setLocale((l) => (l === "en" ? "fil" : "en"))}
+        onToggleTheme={() => setTheme((cur) => (cur === "dark" ? "light" : "dark"))}
         onExportProof={handleExportProof}
         onToggleDrawer={() => setIsDrawerOpen((o) => !o)}
       />
