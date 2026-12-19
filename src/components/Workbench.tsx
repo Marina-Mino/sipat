@@ -6,7 +6,7 @@ import {
   forgeTamperedReceipt,
   type ForgeReceiptOptions,
 } from "@/lib/demo/forgeReceipt";
-import { exportProofCardPng } from "@/lib/export/proofCard";
+import type { ProofCardInput } from "@/lib/export/proofCard";
 import type {
   ForensicsWorkerRequest,
   ForensicsWorkerResponse,
@@ -28,6 +28,7 @@ import { EvidenceDrawer } from "./EvidenceDrawer";
 import { ForensicStage, type StagePin } from "./ForensicStage";
 import { LensDock } from "./LensDock";
 import { LiveForgeModal } from "./LiveForgeModal";
+import { ProofPreviewModal } from "./ProofPreviewModal";
 import { TopBar, type ThemeMode } from "./TopBar";
 
 const MAX_ANALYSIS_DIM = 1400;
@@ -128,6 +129,7 @@ export function Workbench() {
   const [isAnalyzingPixels, setIsAnalyzingPixels] = useState(true);
   const [isOcrRunning, setIsOcrRunning] = useState(false);
   const [isForgeOpen, setIsForgeOpen] = useState(false);
+  const [isProofOpen, setIsProofOpen] = useState(false);
   const [isForging, setIsForging] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isPeekingOriginal, setIsPeekingOriginal] = useState(false);
@@ -493,7 +495,7 @@ export function Workbench() {
   }, [handleUploadFile]);
 
   // Combine deterministic signals across all 4 engines into unified verdict + pins
-  const { verdictLevel, signalCount, bullets, stagePins } = useMemo(() => {
+  const { verdictLevel, signalCount, stagePins } = useMemo(() => {
     const t = MESSAGES[locale];
     const items: { severity: "high" | "medium"; text: string }[] = [];
 
@@ -589,7 +591,6 @@ export function Workbench() {
     return {
       verdictLevel: level,
       signalCount: items.length,
-      bullets: items.map((i) => i.text),
       stagePins: mergedPins,
     };
   }, [hotspots, metadata, receipt, baseline, locale]);
@@ -620,8 +621,8 @@ export function Workbench() {
     [viewMode]
   );
 
-  const handleExportProof = useCallback(() => {
-    if (!originalCanvas || !activeForensicCanvas) return;
+  const proofCardInput = useMemo<Omit<ProofCardInput, "theme"> | null>(() => {
+    if (!originalCanvas || !activeForensicCanvas) return null;
     const t = MESSAGES[locale];
     const verdictTitle =
       verdictLevel === "clean"
@@ -630,7 +631,7 @@ export function Workbench() {
           ? t.verdict.strong(signalCount)
           : t.verdict.suspicious(signalCount);
 
-    exportProofCardPng({
+    return {
       originalCanvas,
       forensicCanvas: activeForensicCanvas,
       activeLens,
@@ -638,10 +639,12 @@ export function Workbench() {
       fileName,
       verdictTitle,
       verdictLevel,
-      bullets,
       hotspots,
+      metadata,
+      receipt,
+      baseline,
       locale,
-    });
+    };
   }, [
     originalCanvas,
     activeForensicCanvas,
@@ -650,10 +653,17 @@ export function Workbench() {
     fileName,
     verdictLevel,
     signalCount,
-    bullets,
     hotspots,
+    metadata,
+    receipt,
+    baseline,
     locale,
   ]);
+
+  const handleExportProof = useCallback(() => {
+    if (!proofCardInput) return;
+    setIsProofOpen(true);
+  }, [proofCardInput]);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[var(--bg-stage)] overflow-hidden">
@@ -661,7 +671,7 @@ export function Workbench() {
         activeCase={activeCase}
         locale={locale}
         theme={theme}
-        isExportDisabled={!originalCanvas || !activeForensicCanvas}
+        isExportDisabled={!proofCardInput}
         isDrawerOpen={isDrawerOpen}
         onUploadFile={(file) => void handleUploadFile(file)}
         onOpenForge={() => setIsForgeOpen(true)}
@@ -736,6 +746,13 @@ export function Workbench() {
         isBusy={isForging}
         onClose={() => setIsForgeOpen(false)}
         onForge={(opts) => void handleLiveForge(opts)}
+      />
+
+      <ProofPreviewModal
+        open={isProofOpen}
+        input={proofCardInput}
+        defaultTheme={theme}
+        onClose={() => setIsProofOpen(false)}
       />
     </div>
   );
