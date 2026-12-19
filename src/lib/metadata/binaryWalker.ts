@@ -45,15 +45,28 @@ const KNOWN_EDITORS: { name: string; pattern: RegExp }[] = [
     name: "Adobe Photoshop",
     pattern: /adobe\s+photoshop|photoshop\s+(?:cc|cs\d?|20\d\d|elements|express)/i,
   },
+  { name: "Adobe Illustrator", pattern: /adobe\s+illustrator/i },
   { name: "Photopea", pattern: /\bphotopea\b/i },
   { name: "PicsArt", pattern: /\bpicsart\b/i },
+  { name: "PixelLab", pattern: /\bpixellab\b|\bimaginstudio\b/i },
+  { name: "ibisPaint", pattern: /\bibis\s*paint\b|\bibis\s+inc\b/i },
+  { name: "Phonto", pattern: /\bphonto\b/i },
+  { name: "Pixlr", pattern: /\bpixlr\b/i },
+  { name: "InShot", pattern: /\binshot\b/i },
+  { name: "Meitu", pattern: /\bmeitu\b/i },
+  { name: "Bazaart", pattern: /\bbazaart\b/i },
+  { name: "Remini", pattern: /\bremini\b/i },
   { name: "GIMP", pattern: /\bgimp\b/i },
   { name: "Figma", pattern: /\bfigma\b/i },
   { name: "Snapseed", pattern: /\bsnapseed\b/i },
   { name: "CapCut", pattern: /\bcapcut\b/i },
   { name: "Lightroom", pattern: /\blightroom\b/i },
   { name: "Pixelmator", pattern: /\bpixelmator\b/i },
+  { name: "Procreate", pattern: /\bprocreate\b/i },
+  { name: "Krita", pattern: /\bkrita\b/i },
+  { name: "Paint.NET", pattern: /\bpaint\.net\b/i },
   { name: "Affinity", pattern: /\baffinity\b/i },
+  { name: "CorelDRAW", pattern: /\bcoreldraw\b|\bcorel\s+photo/i },
 ];
 
 const JPEG_MARKER_NAMES: Record<number, string> = {
@@ -363,18 +376,22 @@ export function walkImageBinary(
           preview = `${width}×${height}`;
         }
       } else if (marker === 0xdb && payloadLen >= 65) {
-        // Luminance DQT table (table id 0, 8-bit precision)
-        const pqTq = bytes[payloadStart];
-        const precision = pqTq >> 4;
-        const tableId = pqTq & 0x0f;
-        if (precision === 0 && tableId === 0) {
-          jpegEstimatedQuality = estimateJpegQualityFromDqt(
-            bytes,
-            payloadStart + 1
-          );
-          if (jpegEstimatedQuality !== null) {
-            preview = `Est. quality ~Q${jpegEstimatedQuality}`;
+        // Walk all quantization sub-tables packed inside this DQT segment (table 0 = luminance)
+        let pos = payloadStart;
+        const segEnd = payloadStart + payloadLen;
+        while (pos < segEnd) {
+          const pqTq = bytes[pos];
+          const precision = pqTq >> 4;
+          const tableId = pqTq & 0x0f;
+          const tableBytes = precision === 0 ? 64 : 128;
+          if (pos + 1 + tableBytes > segEnd) break;
+          if (precision === 0 && tableId === 0) {
+            jpegEstimatedQuality = estimateJpegQualityFromDqt(bytes, pos + 1);
+            if (jpegEstimatedQuality !== null) {
+              preview = `Est. quality ~Q${jpegEstimatedQuality}`;
+            }
           }
+          pos += 1 + tableBytes;
         }
       } else if (marker === 0xfe) {
         const comment = decodeTextLoose(bytes, payloadStart, payloadLen).trim();

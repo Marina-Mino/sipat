@@ -145,6 +145,76 @@ describe("pixel forensics engine", () => {
     expect(chroma[35 * W + 35]).toBeGreaterThan(50);
   });
 
+  it("supports Dark Mode receipts in Cover-Up X-Ray without flagging two-tone dark sections", () => {
+    const W = 240;
+    const H = 320;
+    // Neutral Dark Mode Maya/social receipt (#141619 top, #1C1E22 bottom full-width band)
+    const darkClean = makeSolidRgba(W, H, 20, 22, 25);
+    paintRect(darkClean, W, 0, 180, W, 140, 28, 30, 34);
+
+    const cleanScalar = computeCoverUpScalar(darkClean, W, H);
+    expect(
+      detectHotspots(cleanScalar, W, H, "coverup", {
+        zThreshold: 2.75,
+        minTileEnergy: 64,
+      })
+    ).toEqual([]);
+
+    // Localized slightly lighter charcoal paint-over patch (#1F2227) over the amount
+    const darkTampered = new Uint8ClampedArray(darkClean);
+    paintRect(darkTampered, W, 56, 70, 128, 44, 29, 32, 37);
+    const tamperedScalar = computeCoverUpScalar(darkTampered, W, H);
+    const pins = detectHotspots(tamperedScalar, W, H, "coverup", {
+      zThreshold: 2.75,
+      minTileEnergy: 64,
+    });
+    expect(pins.length).toBe(1);
+    expect(pins[0].cy).toBeGreaterThan(0.2);
+    expect(pins[0].cy).toBeLessThan(0.42);
+  });
+
+  it("dampens single-pass QR/high-contrast binary edges in ELA and ignores top OS status-bar specks", () => {
+    const W = 160;
+    const H = 160;
+    const orig = makeSolidRgba(W, H, 255, 255, 255);
+    // Draw a sharp 4x4 black/white QR-like block inside (60..92, 60..92)
+    for (let y = 60; y < 92; y += 4) {
+      for (let x = 60; x < 92; x += 4) {
+        if (((x + y) / 4) % 2 === 0) {
+          paintRect(orig, W, x, y, 4, 4, 0, 0, 0);
+        }
+      }
+    }
+    // Simulate mild single-pass JPEG edge ringing (+4 levels ONLY on QR boundary pixels)
+    const recomp = new Uint8ClampedArray(orig);
+    for (let y = 60; y < 92; y++) {
+      for (let x = 60; x < 92; x++) {
+        const p = (y * W + x) * 4;
+        if (orig[p] === 0) {
+          recomp[p] = 4;
+          recomp[p + 1] = 4;
+          recomp[p + 2] = 4;
+        }
+      }
+    }
+    const elaScalar = computeElaScalar(orig, recomp, W, H);
+    expect(
+      detectHotspots(elaScalar, W, H, "ela", {
+        zThreshold: 3.1,
+        minTileEnergy: 48,
+      })
+    ).toEqual([]);
+
+    // Isolated 1-tile speck on the top OS status bar row (y = 0..9) must be skipped
+    const speck = new Float32Array(W * H);
+    for (let y = 2; y < 9; y++) {
+      for (let x = 142; x < 149; x++) {
+        speck[y * W + x] = 180;
+      }
+    }
+    expect(detectHotspots(speck, W, H, "ela")).toEqual([]);
+  });
+
   it("renderScalarToRgba scales output pixels with gain", () => {
     const scalar = new Float32Array([0, 40, 200]);
     const low = renderScalarToRgba(scalar, 10, "ela");

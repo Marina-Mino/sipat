@@ -1,15 +1,44 @@
 /**
- * Cover-Up X-Ray (Row-Relative — Immune to Legitimate Two-Tone E-Wallet Cards):
- * Real GCash/Maya receipts often feature a pure white top section and a subtle
- * full-width tinted Ref No. / receipt stub at the bottom. Comparing pixels
- * against a single global background falsely highlights the whole bottom half.
+ * Cover-Up X-Ray (Row-Relative, Dual-Polarity Light + Dark Mode):
+ * Real GCash/Maya receipts often feature two-tone horizontal bands (e.g., pure
+ * white top + subtly tinted Ref No. stub) or neutral dark-mode cards (#121212–#242424).
  *
- * Instead, this engine computes each horizontal row's dominant light card
- * background (`rowBgLuma[y]`, derived from the left & right light pixels of
- * that row) and magnifies ONLY localized near-background shade deviations
- * (1.8..10.5 levels off THAT row's background) — completely ignoring full-width
- * two-tone UI sections while lighting up localized scammer paint-over boxes.
+ * Instead of comparing against one global background, this engine computes each
+ * row's dominant card background from inset outer margins (3-bin smoothed mode)
+ * for BOTH light cards (lum >= 228) and neutral dark-mode cards (lum <= 50,
+ * chromaSpread <= 14), magnifying ONLY localized neutral paint-over boxes while
+ * ignoring full-width two-tone sections and tinted UI pills.
  */
+function smoothedModeInRange(
+  hist: Uint32Array,
+  minBin: number,
+  maxBin: number
+): number {
+  let bestBin = minBin;
+  let bestScore = -1;
+  for (let b = minBin; b <= maxBin; b++) {
+    const s =
+      (b > minBin ? hist[b - 1] : 0) +
+      hist[b] * 2 +
+      (b < maxBin ? hist[b + 1] : 0);
+    if (s > bestScore) {
+      bestScore = s;
+      bestBin = b;
+    }
+  }
+  let wSum = 0;
+  let vSum = 0;
+  for (
+    let b = Math.max(minBin, bestBin - 1);
+    b <= Math.min(maxBin, bestBin + 1);
+    b++
+  ) {
+    wSum += hist[b];
+    vSum += hist[b] * b;
+  }
+  return wSum > 0 ? vSum / wSum : bestBin;
+}
+
 export function computeCoverUpScalar(
   rgba: Uint8ClampedArray,
   width: number,
@@ -17,23 +46,38 @@ export function computeCoverUpScalar(
 ): Float32Array {
   const total = width * height;
   const luma = new Float32Array(total);
+  const spread = new Uint8Array(total);
   const rowBgLuma = new Float32Array(height);
-  const rowHasLightCard = new Uint8Array(height);
+  // 0 = none, 1 = light card row, 2 = neutral dark-mode card row
+  const rowCardMode = new Uint8Array(height);
   const hist = new Uint32Array(256);
   const edgeHist = new Uint32Array(256);
 
   for (let y = 0; y < height; y++) {
     hist.fill(0, 228, 256);
     edgeHist.fill(0, 228, 256);
+    hist.fill(0, 0, 56);
+    edgeHist.fill(0, 0, 56);
+
     const rowOff = y * width;
     let lightCount = 0;
     let firstLightX = -1;
     let lastLightX = -1;
 
+    let darkCount = 0;
+    let firstDarkX = -1;
+    let lastDarkX = -1;
+
     for (let x = 0; x < width; x++) {
-      const p = (rowOff + x) * 4;
-      const lum = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
-      luma[rowOff + x] = lum;
+      const idx = rowOff + x;
+      const p = idx * 4;
+      const rCh = rgba[p];
+      const gCh = rgba[p + 1];
+      const bCh = rgba[p + 2];
+      const lum = 0.299 * rCh + 0.587 * gCh + 0.114 * bCh;
+      const sp = Math.max(rCh, gCh, bCh) - Math.min(rCh, gCh, bCh);
+      luma[idx] = lum;
+      spread[idx] = sp;
 
       if (lum >= 228) {
         const bin = lum >= 255 ? 255 : (lum + 0.5) | 0;
@@ -41,19 +85,22 @@ export function computeCoverUpScalar(
         lightCount++;
         if (firstLightX === -1) firstLightX = x;
         lastLightX = x;
+      } else if (lum <= 50 && sp <= 14) {
+        const bin = lum <= 0 ? 0 : (lum + 0.5) | 0;
+        hist[bin]++;
+        darkCount++;
+        if (firstDarkX === -1) firstDarkX = x;
+        lastDarkX = x;
       }
     }
 
-    const cardSpan = firstLightX !== -1 ? lastLightX - firstLightX + 1 : 0;
-    if (lightCount > width * 0.16 && cardSpan > width * 0.25) {
-      rowHasLightCard[y] = 1;
-      // Sample ONLY the inset outer margins of the light card on this row:
-      // - inset skips 3..6px of JPEG/anti-alias border ringing next to dark/blue bezels
-      // - 4.5% band stays outside wide centered cover-up boxes (e.g., forged amounts/headlines)
-      // - on full-width two-tone receipt strips (e.g., GCash Ref No. footer), both margins
-      //   match the strip's exact background luminance so deltaRowBg = 0!
-      const inset = Math.max(3, Math.floor(cardSpan * 0.006));
-      const band = Math.max(8, Math.floor(cardSpan * 0.045));
+    const lightSpan = firstLightX !== -1 ? lastLightX - firstLightX + 1 : 0;
+    const darkSpan = firstDarkX !== -1 ? lastDarkX - firstDarkX + 1 : 0;
+
+    if (lightCount > width * 0.16 && lightSpan > width * 0.25) {
+      rowCardMode[y] = 1;
+      const inset = Math.max(3, Math.floor(lightSpan * 0.006));
+      const band = Math.max(8, Math.floor(lightSpan * 0.045));
       const leftStart = firstLightX + inset;
       const leftEnd = Math.min(lastLightX, leftStart + band);
       const rightEnd = lastLightX - inset;
@@ -75,28 +122,43 @@ export function computeCoverUpScalar(
         }
       }
 
-      // Compute 3-bin smoothed mode (robust to JPEG +/-1 quantization spread & minor overlap)
-      const activeHist = edgeCount >= 12 ? edgeHist : hist;
-      let bestBin = 255;
-      let bestScore = -1;
-      for (let b = 228; b <= 255; b++) {
-        const s =
-          (b > 228 ? activeHist[b - 1] : 0) +
-          activeHist[b] * 2 +
-          (b < 255 ? activeHist[b + 1] : 0);
-        if (s > bestScore) {
-          bestScore = s;
-          bestBin = b;
+      rowBgLuma[y] = smoothedModeInRange(
+        edgeCount >= 12 ? edgeHist : hist,
+        228,
+        255
+      );
+    } else if (darkCount > width * 0.24 && darkSpan > width * 0.35) {
+      const inset = Math.max(3, Math.floor(darkSpan * 0.006));
+      const band = Math.max(8, Math.floor(darkSpan * 0.045));
+      const leftStart = firstDarkX + inset;
+      const leftEnd = Math.min(lastDarkX, leftStart + band);
+      const rightEnd = lastDarkX - inset;
+      const rightStart = Math.max(firstDarkX, rightEnd - band);
+
+      let edgeCount = 0;
+      for (let x = leftStart; x <= leftEnd; x++) {
+        const idx = rowOff + x;
+        const lum = luma[idx];
+        if (lum <= 50 && spread[idx] <= 14) {
+          edgeHist[lum <= 0 ? 0 : (lum + 0.5) | 0]++;
+          edgeCount++;
         }
       }
-      // Sub-integer weighted centroid around peak bin
-      let wSum = 0;
-      let vSum = 0;
-      for (let b = Math.max(228, bestBin - 1); b <= Math.min(255, bestBin + 1); b++) {
-        wSum += activeHist[b];
-        vSum += activeHist[b] * b;
+      for (let x = Math.max(rightStart, leftEnd + 1); x <= rightEnd; x++) {
+        const idx = rowOff + x;
+        const lum = luma[idx];
+        if (lum <= 50 && spread[idx] <= 14) {
+          edgeHist[lum <= 0 ? 0 : (lum + 0.5) | 0]++;
+          edgeCount++;
+        }
       }
-      rowBgLuma[y] = wSum > 0 ? vSum / wSum : bestBin;
+
+      if (edgeCount >= 12) {
+        rowCardMode[y] = 2;
+        rowBgLuma[y] = smoothedModeInRange(edgeHist, 0, 50);
+      } else {
+        rowBgLuma[y] = 255;
+      }
     } else {
       rowBgLuma[y] = 255;
     }
@@ -124,7 +186,7 @@ export function computeCoverUpScalar(
     const y1 = y + r >= height ? height - 1 : y + r;
     const row0 = y0 * stride;
     const row1 = (y1 + 1) * stride;
-    const hasCard = rowHasLightCard[y] === 1;
+    const mode = rowCardMode[y];
     const bgRef = rowBgLuma[y];
 
     for (let x = 0; x < width; x++) {
@@ -141,27 +203,30 @@ export function computeCoverUpScalar(
 
       const px = luma[idx];
       const localContrast = Math.abs(px - localMean);
-      const p4 = idx * 4;
-      const rCh = rgba[p4];
-      const gCh = rgba[p4 + 1];
-      const bCh = rgba[p4 + 2];
-      const chromaSpread =
-        Math.max(rCh, gCh, bCh) - Math.min(rCh, gCh, bCh);
+      const chromaSpread = spread[idx];
 
       let coverSignal = 0;
-      if (hasCard && px >= 232 && chromaSpread <= 9) {
+      if (mode === 1 && px >= 232 && chromaSpread <= 9) {
         const deltaRowBg = Math.abs(px - bgRef);
-        // Subtle localized neutral paint-over band relative to THIS row's card background
-        // (ignores tinted UI pills like pale blue #EEF5FF / mint #ECFDF5 where chromaSpread > 9)
+        // Subtle localized neutral paint-over band on light receipts
         if (deltaRowBg >= 1.8 && deltaRowBg <= 9.5) {
           const smoothWeight = localContrast < 8 ? 1.0 : 0.45;
           coverSignal = Math.min(255, (deltaRowBg * 30 + 58) * smoothWeight);
+        }
+      } else if (mode === 2 && px <= 56 && chromaSpread <= 12) {
+        const deltaRowBg = Math.abs(px - bgRef);
+        // Subtle localized charcoal paint-over patch on Dark Mode receipts (Maya/X/FB dark)
+        if (deltaRowBg >= 2.2 && deltaRowBg <= 11.5) {
+          const smoothWeight = localContrast < 8 ? 1.0 : 0.45;
+          coverSignal = Math.min(255, (deltaRowBg * 26 + 52) * smoothWeight);
         }
       }
 
       // Faint micro-edge highlight catches subtle painted rectangle borders
       const edgeSignal =
-        localContrast >= 0.9 && localContrast <= 8.5 && px >= 232
+        localContrast >= 0.9 &&
+        localContrast <= 8.5 &&
+        ((mode === 1 && px >= 232) || (mode === 2 && px <= 56))
           ? localContrast * 14
           : Math.min(44, localContrast * 0.22);
 

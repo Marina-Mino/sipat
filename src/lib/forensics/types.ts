@@ -33,7 +33,8 @@ export interface ForensicsWorkerAnalyzeRequest {
   width: number;
   height: number;
   gain: number;
-  isLosslessPng: boolean;
+  isNonJpeg: boolean;
+  jpegEstimatedQuality: number | null;
   origRgba: ArrayBuffer;
   recompRgba: ArrayBuffer;
 }

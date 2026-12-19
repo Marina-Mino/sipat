@@ -24,7 +24,7 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
       const start = performance.now();
       const orig = new Uint8ClampedArray(msg.origRgba);
       const recomp = new Uint8ClampedArray(msg.recompRgba);
-      const { width, height, gain, isLosslessPng } = msg;
+      const { width, height, gain, isNonJpeg, jpegEstimatedQuality } = msg;
 
       const elaScalar = computeElaScalar(orig, recomp, width, height);
       const coverupScalar = computeCoverUpScalar(orig, width, height);
@@ -45,16 +45,20 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
       const elaMeanEnergy = elaScalar.length > 0 ? elaSum / elaScalar.length : 0;
 
       // Detect localized hotspots: row-relative Cover-Up catches localized paint-over patches
-      // without firing on two-tone receipt stubs; ELA catches strong multi-generation JPEG splices.
+      // on both light & dark receipts; ELA auto-pins run only on mid/high-quality JPEGs
+      // (non-JPEG containers like PNG/WebP and <=Q76 chat-recompressed JPEGs stay visual-only).
       const coverPins = detectHotspots(coverupScalar, width, height, "coverup", {
         zThreshold: 2.75,
         minTileEnergy: 64,
       });
-      const elaPins = isLosslessPng
+      const skipAutoEla =
+        isNonJpeg ||
+        (jpegEstimatedQuality !== null && jpegEstimatedQuality <= 76);
+      const elaPins = skipAutoEla
         ? []
         : detectHotspots(elaScalar, width, height, "ela", {
             zThreshold: 3.1,
-            minTileEnergy: 46,
+            minTileEnergy: 48,
           });
       const hotspots = mergeMultiLensHotspots([coverPins, elaPins], 4);
 

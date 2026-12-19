@@ -22,23 +22,53 @@ function normalizeBox(
 
 /**
  * Extracts a numeric peso amount from a line of OCR text, normalizing common
- * OCR currency prefix misreads (PHP, ₱, Php, P, E) and O->0 inside numbers.
+ * OCR currency prefix misreads (PHP, ₱, Php, P, F, E, B, R, £, ¥) and O->0 inside numbers.
  */
-export function parsePesoNumber(raw: string): number | null {
+export function parsePesoNumber(
+  raw: string,
+  allowWholeInteger = false
+): number | null {
+  const hasExplicitCurrency = /(?:PHP|Php|php|₱|£|¥|€)/.test(raw);
   const cleaned = raw
-    .replace(/(?:PHP|Php|php|₱|£|P(?=\s*\d))/g, " ")
+    .replace(/(?:PHP|Php|php|₱|£|¥|€)/g, " ")
+    // Strip single standalone uppercase letter glued to digits (common Tesseract ₱ misreads: P, F, E, B, R)
+    .replace(/(?<![A-Za-z0-9])[PFEBR](?=\s*\d)/g, " ")
     .replace(/(?<=[\d,.])[Oo](?=[\d,.])/g, "0")
     .replace(/\s*,\s*/g, ",")
     .replace(/\s*\.\s*/g, ".");
 
-  // Match formatted currency values like 15,000.00 or 1500.00 or 0.00
-  const matches = cleaned.match(/\b\d{1,3}(?:,\d{3})*(?:\.\d{2})\b|\b\d+(?:\.\d{2})\b/g);
-  if (!matches || matches.length === 0) return null;
+  // 1. Prefer formatted decimal currency values like 15,000.00 or 608.00 or 0.00
+  const decimalMatches = cleaned.match(
+    /\b\d{1,3}(?:,\d{3})*(?:\.\d{2})\b|\b\d+(?:\.\d{2})\b/g
+  );
+  if (decimalMatches && decimalMatches.length > 0) {
+    const candidate = decimalMatches[decimalMatches.length - 1].replace(/,/g, "");
+    const parsed = Number.parseFloat(candidate);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
 
-  // Take the rightmost currency number on the line (label on left, value on right)
-  const candidate = matches[matches.length - 1].replace(/,/g, "");
-  const parsed = Number.parseFloat(candidate);
-  return Number.isFinite(parsed) ? parsed : null;
+  // 2. Optional whole-peso fallback (e.g., "₱1,500" or "PHP 500" without ".00")
+  if (allowWholeInteger || hasExplicitCurrency) {
+    const intMatches = cleaned.match(/\b\d{1,3}(?:,\d{3})+\b|\b\d{1,6}\b/g);
+    if (intMatches && intMatches.length > 0) {
+      for (let i = intMatches.length - 1; i >= 0; i--) {
+        const rawTok = intMatches[i];
+        const parsed = Number.parseFloat(rawTok.replace(/,/g, ""));
+        // Skip bare 4-digit calendar years when no explicit currency symbol is on the line
+        if (
+          !hasExplicitCurrency &&
+          !rawTok.includes(",") &&
+          parsed >= 2015 &&
+          parsed <= 2035
+        ) {
+          continue;
+        }
+        if (Number.isFinite(parsed)) return parsed;
+      }
+    }
+  }
+
+  return null;
 }
 
 function detectFlavor(fullText: string): {
@@ -56,8 +86,13 @@ function detectFlavor(fullText: string): {
   const hasMaya =
     lower.includes("maya") ||
     lower.includes("paymaya") ||
-    (lower.includes("reference id") && lower.includes("php"));
+    (lower.includes("reference id") && (lower.includes("php") || fullText.includes("₱")));
   if (hasMaya) return { isReceipt: true, flavor: "maya" };
+
+  const hasPhBankBrand =
+    /\b(?:gotyme|seabank|maribank|bdo|bpi|unionbank|metrobank|instapay|pesonet|qr\s*ph|shopeepay|grabpay)\b/i.test(
+      fullText
+    );
 
   const genericReceiptSignals = [
     /\btotal\b/i.test(fullText),
@@ -67,10 +102,13 @@ function detectFlavor(fullText: string): {
   ].filter(Boolean).length;
 
   return {
-    isReceipt: genericReceiptSignals >= 3,
+    isReceipt: genericReceiptSignals >= 3 || (hasPhBankBrand && genericReceiptSignals >= 2),
     flavor: "generic",
   };
 }
+
+const MONTH_SPLIT_RE =
+  /(?:\b\d{1,2}\s+)?\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\b/i;
 
 function parseRefNumber(lines: OcrLine[]): {
   refNo: string | null;
@@ -79,22 +117,20 @@ function parseRefNumber(lines: OcrLine[]): {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id/i.test(line.text)) {
-      // Strip trailing same-line date/time text (real GCash puts "Ref No. 4048278962065  Dec 11, 2026" on one row)
-      const beforeDate = line.text.split(
-        /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\b/i
-      )[0];
+      // Strip trailing same-line date/time text ("Ref No. 4048278962065  Dec 11, 2026" or "11 Dec 2026")
+      const beforeDate = line.text.split(MONTH_SPLIT_RE)[0];
 
-      // 1. Prefer pure digit reference runs (supports spaced GCash format "4018 729 551042" and unspaced "4048278962065")
+      // 1. Prefer pure digit reference runs (supports spaced "4018 729 551042" and unspaced "4048278962065")
       const numericMatch = beforeDate.match(
-        /(?:ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id)[:\s#-]*(\d[\d\s-]{5,18}\d)/i
+        /(?:ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id)[:\s#-]*(\d[\d\s-]{5,22}\d)/i
       );
       if (numericMatch) {
         return { refNo: numericMatch[1].trim(), bbox: line.bbox };
       }
 
-      // 2. Fallback for alphanumeric Reference IDs (e.g., Maya) without grabbing trailing words
+      // 2. Fallback for alphanumeric Reference IDs (Maya, Bank Transfer, Pay Bills, QRPh)
       const alphaMatch = beforeDate.match(
-        /(?:ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id)[:\s#-]*([A-Z0-9][A-Z0-9-]{7,20})/i
+        /(?:ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id)[:\s#-]*([A-Z0-9][A-Z0-9-]{5,23})/i
       );
       if (alphaMatch && /\d{4,}/.test(alphaMatch[1])) {
         return { refNo: alphaMatch[1].trim(), bbox: line.bbox };
@@ -103,10 +139,11 @@ function parseRefNumber(lines: OcrLine[]): {
       // 3. Check immediately following line if label and value are stacked
       const next = lines[i + 1];
       if (next) {
-        const nextClean = next.text
-          .split(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\b/i)[0]
-          .trim();
-        if (/^\d[\d\s-]{7,18}\d$/.test(nextClean) || /^[A-Z0-9-]{8,20}$/i.test(nextClean)) {
+        const nextClean = next.text.split(MONTH_SPLIT_RE)[0].trim();
+        if (
+          /^\d[\d\s-]{5,22}\d$/.test(nextClean) ||
+          (/^[A-Z0-9-]{6,24}$/i.test(nextClean) && /\d{4,}/.test(nextClean))
+        ) {
           return { refNo: nextClean, bbox: next.bbox };
         }
       }
@@ -121,17 +158,38 @@ function parseDateLine(lines: OcrLine[]): {
   isInvalidCalendar: boolean;
   bbox: OcrBbox | null;
 } {
-  const monthRe =
+  // Month-first: "Dec 11, 2026 10:36 AM"
+  const monthFirstRe =
     /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})(?:[\s,]+(\d{1,2}:\d{2}(?:\s*[AP]M)?))?/i;
+  // Day-first: "11 Dec 2026 10:36 AM" (used by BPI / Maya / some Android locales)
+  const dayFirstRe =
+    /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{4})(?:[\s,]+(\d{1,2}:\d{2}(?:\s*[AP]M)?))?/i;
 
   for (const line of lines) {
-    const m = line.text.match(monthRe);
-    if (m) {
-      const dateText = m[0].trim();
-      const day = Number.parseInt(m[2], 10);
-      const year = Number.parseInt(m[3], 10);
-      const parsed = new Date(`${m[1]} ${day}, ${year}`);
-      // Detect impossible calendar dates like Feb 31 (JS rolls them over to March)
+    const m1 = line.text.match(monthFirstRe);
+    if (m1) {
+      const dateText = m1[0].trim();
+      const day = Number.parseInt(m1[2], 10);
+      const year = Number.parseInt(m1[3], 10);
+      const parsed = new Date(`${m1[1]} ${day}, ${year}`);
+      const isInvalidCalendar =
+        Number.isNaN(parsed.getTime()) ||
+        parsed.getDate() !== day ||
+        parsed.getFullYear() !== year;
+      return {
+        dateText,
+        parsed: isInvalidCalendar ? null : parsed,
+        isInvalidCalendar,
+        bbox: line.bbox,
+      };
+    }
+
+    const m2 = line.text.match(dayFirstRe);
+    if (m2) {
+      const dateText = m2[0].trim();
+      const day = Number.parseInt(m2[1], 10);
+      const year = Number.parseInt(m2[3], 10);
+      const parsed = new Date(`${m2[2]} ${day}, ${year}`);
       const isInvalidCalendar =
         Number.isNaN(parsed.getTime()) ||
         parsed.getDate() !== day ||
@@ -147,8 +205,13 @@ function parseDateLine(lines: OcrLine[]): {
   return { dateText: null, parsed: null, isInvalidCalendar: false, bbox: null };
 }
 
+// Lines belonging to remaining wallet balance, rewards, or GCash GForest eco-banners
+// must never be confused with transfer Amount / Fee / Total.
+const NON_TX_AMOUNT_LINE_RE =
+  /\b(?:balance|available\s+bal|remaining|gforest|carbon|co2|energy|trees?|grams?|points|cashback|rewards|gscore|limit)\b/i;
+
 /**
- * Deterministic PH e-wallet receipt validator (GCash / Maya / Mobile Wallet).
+ * Deterministic PH e-wallet receipt validator (GCash / Maya / GoTyme / SeaBank / PH Banks).
  * Parses Amount, Fee, Total, Reference Number, and Date from local OCR lines
  * and applies exact arithmetic and syntax checks with zero LLM guesswork.
  */
@@ -185,13 +248,15 @@ export function auditReceiptText(
     const line = ocr.lines[i];
     const lower = line.text.toLowerCase();
 
+    if (NON_TX_AMOUNT_LINE_RE.test(lower)) continue;
+
     if (/\btotal\b/i.test(lower)) {
-      const val = parsePesoNumber(line.text);
+      const val = parsePesoNumber(line.text, true);
       if (val !== null) {
         total = val;
         totalBbox = line.bbox;
-      } else if (ocr.lines[i + 1]) {
-        const nextVal = parsePesoNumber(ocr.lines[i + 1].text);
+      } else if (ocr.lines[i + 1] && !NON_TX_AMOUNT_LINE_RE.test(ocr.lines[i + 1].text)) {
+        const nextVal = parsePesoNumber(ocr.lines[i + 1].text, true);
         if (nextVal !== null) {
           total = nextVal;
           totalBbox = ocr.lines[i + 1].bbox;
@@ -201,22 +266,26 @@ export function auditReceiptText(
     }
 
     if (/\bfee\b|\bcharge\b/i.test(lower)) {
-      if (/\bfree\b/i.test(lower)) {
+      if (/\bfree\b|\bno\s+fee\b/i.test(lower)) {
         fee = 0;
       } else {
-        const val = parsePesoNumber(line.text);
+        const val = parsePesoNumber(line.text, true);
         if (val !== null) fee = val;
       }
       continue;
     }
 
     if (/\bamount\b/i.test(lower) && !/\btotal\b/i.test(lower)) {
-      const val = parsePesoNumber(line.text);
+      const val = parsePesoNumber(line.text, true);
       if (val !== null && amount === null) {
         amount = val;
         amountLineBbox = line.bbox;
-      } else if (ocr.lines[i + 1] && amount === null) {
-        const nextVal = parsePesoNumber(ocr.lines[i + 1].text);
+      } else if (
+        ocr.lines[i + 1] &&
+        amount === null &&
+        !NON_TX_AMOUNT_LINE_RE.test(ocr.lines[i + 1].text)
+      ) {
+        const nextVal = parsePesoNumber(ocr.lines[i + 1].text, true);
         if (nextVal !== null) {
           amount = nextVal;
           amountLineBbox = ocr.lines[i + 1].bbox;
@@ -228,10 +297,10 @@ export function auditReceiptText(
     // Hero top-line currency amount (e.g., "PHP 15,000.00" or "₱ 15,000.00")
     if (
       amount === null &&
-      /(?:PHP|Php|₱)\s*[\d,.]+\.\d{2}/i.test(line.text) &&
-      !/\btotal\b|\bfee\b/i.test(lower)
+      /(?:PHP|Php|₱)\s*[\d,.]+/i.test(line.text) &&
+      !/\btotal\b|\bfee\b|\bref/i.test(lower)
     ) {
-      const val = parsePesoNumber(line.text);
+      const val = parsePesoNumber(line.text, true);
       if (val !== null) {
         amount = val;
         amountLineBbox = line.bbox;
@@ -243,9 +312,10 @@ export function auditReceiptText(
   // treat the first prominent top-half currency figure as Amount
   if (amount === null) {
     for (const line of ocr.lines) {
+      if (NON_TX_AMOUNT_LINE_RE.test(line.text)) continue;
       if (line.bbox.y0 < imageHeight * 0.52) {
         const val = parsePesoNumber(line.text);
-        if (val !== null && val > 0 && !/\btotal\b|\bfee\b/i.test(line.text)) {
+        if (val !== null && val > 0 && !/\btotal\b|\bfee\b|\bref/i.test(line.text)) {
           amount = val;
           amountLineBbox = line.bbox;
           break;
@@ -275,17 +345,25 @@ export function auditReceiptText(
     }
   }
 
-  // 2. Reference Number Format Check (GCash uses 13-digit numeric Ref No.)
+  // 2. Reference Number Format Check (transaction-type aware for GCash)
   const { refNo, bbox: refBbox } = parseRefNumber(ocr.lines);
   if (refNo && flavor === "gcash") {
     const compact = refNo.replace(/[\s-]/g, "");
-    const isValidGcashRef = /^\d{13}$/.test(compact);
+    const isSpecialGcashTx =
+      /\b(?:bank\s+transfer|send\s+to\s+bank|instapay|pesonet|pay\s+bills|biller|buy\s+load|qr\s*ph|pay\s+qr|merchant|remittance)\b/i.test(
+        ocr.text
+      );
+    // Express Send uses 10–13 digits; Bank Transfer / Pay Bills / QRPh may carry bank/biller prefixes
+    const isValidGcashRef = isSpecialGcashTx
+      ? /^[A-Z0-9]{6,24}$/i.test(compact) && /\d{4,}/.test(compact)
+      : /^\d{10,13}$/.test(compact);
+
     if (!isValidGcashRef) {
       findings.push({
         id: "receipt-ref-invalid",
         code: "INVALID_REF_FORMAT",
         severity: "medium",
-        detail: `Expected 13 digits, got "${refNo}" (${compact.length} chars)`,
+        detail: `Expected ${isSpecialGcashTx ? "6-24 char reference ID" : "10-13 digits"}, got "${refNo}" (${compact.length} chars)`,
         box: refBbox ? normalizeBox(refBbox, imageWidth, imageHeight) : undefined,
       });
     }

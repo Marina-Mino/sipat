@@ -113,7 +113,7 @@ export function measureInkGlyphDrift(
   // Exclude punctuation (commas, periods, masked dots) and ignore a leading currency symbol (₱ / P)
   const maxHeight = Math.max(...rawGlyphs.map((g) => g.height));
   let fullGlyphs = rawGlyphs.filter((g) => g.height >= maxHeight * 0.72);
-  if (/^[₱P£E]/i.test(tokenText.trim()) && fullGlyphs.length >= 5) {
+  if (/^[₱P£¥€FEBR]/i.test(tokenText.trim()) && fullGlyphs.length >= 5) {
     fullGlyphs = fullGlyphs.slice(1);
   }
   if (fullGlyphs.length < 4) return null;

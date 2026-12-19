@@ -15,6 +15,7 @@ export interface MetadataFinding {
     | "DATE_MODIFIED"
     | "EXTENSION_MISMATCH"
     | "PNG_ELA_CAVEAT"
+    | "LOW_QUALITY_JPEG"
     | "CLEAN_METADATA";
   detail: string;
 }
@@ -28,7 +29,7 @@ export interface MetadataReport {
 }
 
 const EDITOR_TAG_RE =
-  /canva|photoshop|photopea|picsart|gimp|figma|snapseed|capcut|lightroom|pixelmator|affinity/i;
+  /canva|adobe\s+photoshop|photoshop\s+(?:cc|cs\d?|20\d\d|elements|express)|adobe\s+illustrator|photopea|picsart|pixellab|ibis\s*paint|phonto|pixlr|inshot|meitu|bazaart|remini|gimp|figma|snapseed|capcut|lightroom|pixelmator|procreate|krita|paint\.net|affinity|coreldraw/i;
 
 export async function inspectImageMetadata(
   buffer: ArrayBuffer,
@@ -42,8 +43,12 @@ export async function inspectImageMetadata(
 
   const exifSoftware = exif.software ?? exif.creatorTool;
   if (exifSoftware && EDITOR_TAG_RE.test(exifSoftware)) {
+    const lowerSoft = exifSoftware.toLowerCase();
     const already = mergedHits.some(
-      (h) => h.snippet.toLowerCase() === exifSoftware.toLowerCase()
+      (h) =>
+        lowerSoft.includes(h.editor.toLowerCase()) ||
+        h.snippet.toLowerCase().includes(lowerSoft) ||
+        lowerSoft.includes(h.snippet.toLowerCase())
     );
     if (!already) {
       mergedHits.push({
@@ -68,16 +73,18 @@ export async function inspectImageMetadata(
       id: "meta-photoshop-8bim",
       severity: "high",
       code: "PHOTOSHOP_MARKER",
-      detail: "JPEG APP13 Photoshop 8BIM segment",
+      detail: "JPEG APP13 Adobe Photoshop marker",
     });
   }
 
+  // Legitimate gallery cropping on iOS/Android updates ModifyDate without tampering;
+  // surface it honestly as an info note rather than a standalone manipulation verdict.
   if (exif.hasDateDiscrepancy && exif.createDate && exif.modifyDate) {
     findings.push({
       id: "meta-date-gap",
-      severity: "medium",
+      severity: "info",
       code: "DATE_MODIFIED",
-      detail: `Modified after creation (${exif.modifyDate.slice(0, 19)})`,
+      detail: `Re-saved or cropped after capture (${exif.modifyDate.slice(0, 19)})`,
     });
   }
 
@@ -90,12 +97,23 @@ export async function inspectImageMetadata(
     });
   }
 
-  if (binary.format === "PNG") {
+  if (binary.format === "PNG" || binary.format === "WEBP") {
     findings.push({
-      id: "meta-png-ela-note",
+      id: "meta-non-jpeg-ela-note",
       severity: "info",
       code: "PNG_ELA_CAVEAT",
-      detail: "Lossless PNG — rely on Cover-Up X-Ray & chunks",
+      detail: `${binary.format} container — ELA auto-pins off; rely on Cover-Up & chunks`,
+    });
+  } else if (
+    binary.format === "JPEG" &&
+    binary.jpegEstimatedQuality !== null &&
+    binary.jpegEstimatedQuality <= 76
+  ) {
+    findings.push({
+      id: "meta-low-q-jpeg-note",
+      severity: "info",
+      code: "LOW_QUALITY_JPEG",
+      detail: `Re-compressed JPEG (~Q${binary.jpegEstimatedQuality}, likely chat/Messenger) — ELA auto-pins off`,
     });
   }
 

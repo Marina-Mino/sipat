@@ -226,4 +226,44 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     expect(audit.anomalies.length).toBe(1);
     expect(audit.anomalies[0].driftPx).toBe(4);
   });
+
+  it("handles GCash Bank Transfer / InstaPay refs, GForest/Balance lines, glued ₱ OCR misreads, and day-first dates", () => {
+    const ocr = makeOcr([
+      "GCash Send to Bank (InstaPay)",
+      "Amount 1,500.00",
+      "Convenience Fee 15.00",
+      "Total Amount Sent F1,515.00",
+      "Remaining Balance PHP 12,485.00",
+      "GForest Energy 12.50",
+      "Ref No. BDO20261211998812 11 Dec 2026 10:36 AM",
+    ]);
+
+    const res = auditReceiptText(ocr, 1284, 2505, Date.parse("2026-12-19T00:00:00Z"));
+    expect(res.isReceipt).toBe(true);
+    expect(res.flavor).toBe("gcash");
+    expect(res.amount).toBe(1500);
+    expect(res.fee).toBe(15);
+    expect(res.total).toBe(1515);
+    expect(res.refNo).toBe("BDO20261211998812");
+    expect(res.dateText).toBe("11 Dec 2026 10:36 AM");
+    expect(res.findings).toEqual([]);
+  });
+
+  it("recognizes SeaBank / GoTyme whole-peso receipts with No fee", () => {
+    const ocr = makeOcr([
+      "SeaBank InstaPay Transfer",
+      "Amount PHP 500",
+      "Transfer Fee No fee",
+      "Total PHP 500",
+      "Reference ID SB9876543210",
+    ]);
+
+    const res = auditReceiptText(ocr, 1080, 2400, Date.parse("2026-12-19T00:00:00Z"));
+    expect(res.isReceipt).toBe(true);
+    expect(res.amount).toBe(500);
+    expect(res.fee).toBe(0);
+    expect(res.total).toBe(500);
+    expect(res.refNo).toBe("SB9876543210");
+    expect(res.findings).toEqual([]);
+  });
 });

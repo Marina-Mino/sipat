@@ -277,6 +277,21 @@ export function EvidenceDrawer({
                 </p>
               )}
 
+              {metadata.findings
+                .filter(
+                  (f) =>
+                    f.severity === "info" &&
+                    !(isPng && f.code === "PNG_ELA_CAVEAT")
+                )
+                .map((note) => (
+                  <p
+                    key={note.id}
+                    className="text-[11.5px] text-[var(--text-muted)] leading-snug"
+                  >
+                    {note.detail}
+                  </p>
+                ))}
+
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3 text-[12px] tabular-nums text-[var(--text-secondary)]">
                   {metadata.binary.jpegEstimatedQuality !== null && (

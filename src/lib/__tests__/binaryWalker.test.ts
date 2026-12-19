@@ -147,4 +147,54 @@ describe("binaryInject + binaryWalker round-trip", () => {
       true
     );
   });
+
+  it("detects popular PH mobile scam editors like PixelLab in PNG chunks without double-counting", async () => {
+    const png = buildMinimalPng(1080, 2400);
+    const tagged = injectPngTextChunk(png, "Software", "PixelLab by ImaginStudio");
+    const ab = tagged.buffer.slice(
+      tagged.byteOffset,
+      tagged.byteOffset + tagged.byteLength
+    ) as ArrayBuffer;
+
+    const result = walkImageBinary(ab, "receipt.png");
+    expect(result.editorHits.some((h) => h.editor === "PixelLab")).toBe(true);
+
+    const { inspectImageMetadata } = await import("../metadata");
+    const report = await inspectImageMetadata(ab, "receipt.png");
+    expect(report.binary.editorHits.length).toBe(1);
+    expect(report.binary.editorHits[0].editor).toBe("PixelLab");
+  });
+
+  it("parses multi-table JPEG DQT segments and flags low-Q chat recompression as info-only", async () => {
+    // Build SOI + combined DQT (chroma table 1 first, luminance table 0 second @ Q=75) + EOI
+    const dqtPayloadLen = 2 + (1 + 64) + (1 + 64);
+    const buf = new Uint8Array(2 + 2 + dqtPayloadLen + 2);
+    const v = new DataView(buf.buffer);
+    buf[0] = 0xff;
+    buf[1] = 0xd8; // SOI
+    buf[2] = 0xff;
+    buf[3] = 0xdb; // DQT
+    v.setUint16(4, dqtPayloadLen, false);
+    // Sub-table 1: chroma (tableId = 1, 8-bit)
+    buf[6] = 0x01;
+    buf.fill(20, 7, 7 + 64);
+    // Sub-table 2: luminance (tableId = 0, 8-bit) scaled for ~Q75 (50% of IJG baseline: 8, 6, 5)
+    const lumOff = 6 + 65;
+    buf[lumOff] = 0x00;
+    buf[lumOff + 1] = 8;
+    buf[lumOff + 2] = 6;
+    buf[lumOff + 3] = 5;
+    buf.fill(12, lumOff + 4, lumOff + 65);
+    buf[buf.length - 2] = 0xff;
+    buf[buf.length - 1] = 0xd9;
+
+    const { inspectImageMetadata } = await import("../metadata");
+    const report = await inspectImageMetadata(buf.buffer, "messenger-receipt.jpg");
+    expect(report.binary.jpegEstimatedQuality).toBeGreaterThanOrEqual(72);
+    expect(report.binary.jpegEstimatedQuality).toBeLessThanOrEqual(76);
+    expect(report.hasSuspiciousSignal).toBe(false);
+    expect(report.findings.some((f) => f.code === "LOW_QUALITY_JPEG" && f.severity === "info")).toBe(
+      true
+    );
+  });
 });

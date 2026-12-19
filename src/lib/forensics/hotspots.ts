@@ -135,6 +135,11 @@ export function detectHotspots(
       // Skip huge regions covering >45% of the entire image (likely a whole photo/header, not a splice)
       if (tileCount > n * 0.45) continue;
 
+      // Skip isolated 1-tile specks on phone OS status-bar / nav-bar edges or marginal z-scores
+      if (tileCount === 1 && (minY === 0 || maxY === rows - 1 || peakZ < 3.8)) {
+        continue;
+      }
+
       const x = minX / cols;
       const y = minY / rows;
       const w = (maxX - minX + 1) / cols;

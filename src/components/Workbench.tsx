@@ -31,7 +31,7 @@ import { LiveForgeModal } from "./LiveForgeModal";
 import { ProofPreviewModal } from "./ProofPreviewModal";
 import { TopBar, type ThemeMode } from "./TopBar";
 
-const MAX_ANALYSIS_DIM = 1400;
+const MAX_ANALYSIS_DIM = 2800;
 
 function decodeBlobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
   return new Promise((resolve, reject) => {
@@ -229,9 +229,13 @@ export function Workbench() {
       const metaPromise = inspectImageMetadata(buffer, name).then((report) => {
         if (seq !== analysisSeqRef.current) return report;
         setMetadata(report);
+        const isLowQualityChatJpeg =
+          report.binary.format === "JPEG" &&
+          report.binary.jpegEstimatedQuality !== null &&
+          report.binary.jpegEstimatedQuality <= 76;
         if (preferredLens) {
           setActiveLens(preferredLens);
-        } else if (report.binary.format === "PNG") {
+        } else if (report.binary.format !== "JPEG" || isLowQualityChatJpeg) {
           setActiveLens("coverup");
         } else {
           setActiveLens("ela");
@@ -282,7 +286,8 @@ export function Workbench() {
           width,
           height,
           gain: gainRef.current,
-          isLosslessPng: metaReport.binary.format === "PNG",
+          isNonJpeg: metaReport.binary.format !== "JPEG",
+          jpegEstimatedQuality: metaReport.binary.jpegEstimatedQuality,
           origRgba: origCopy.buffer as ArrayBuffer,
           recompRgba: recompCopy.buffer as ArrayBuffer,
         };
@@ -517,13 +522,7 @@ export function Workbench() {
       if (metadata.binary.hasPhotoshopMarker && metadata.binary.editorHits.length === 0) {
         items.push({
           severity: "high",
-          text: "JPEG APP13 Photoshop 8BIM marker detected",
-        });
-      }
-      if (metadata.exif.hasDateDiscrepancy) {
-        items.push({
-          severity: "medium",
-          text: "EXIF ModifyDate is newer than CreateDate",
+          text: "JPEG APP13 Adobe Photoshop marker detected",
         });
       }
       if (metadata.binary.extensionMismatch) {
