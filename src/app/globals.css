@@ -1,26 +1,115 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-stage: #090b0e;
+  --bg-stage-glow: #11151d;
+  --bg-chrome: #101318;
+  --bg-elevated: #161b22;
+  --bg-dock: rgba(16, 19, 24, 0.92);
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #eef1f5;
+  --text-secondary: #9aa3b2;
+  --text-muted: #667082;
+  --signal-high: #f43f5e;
+  --signal-warn: #f59e0b;
+  --signal-clean: #10b981;
+  --signal-focus: #38bdf8;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-background: var(--bg-stage);
+  --color-foreground: var(--text-primary);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
 }
 
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  height: 100%;
+  background-color: var(--bg-stage);
+  color: var(--text-primary);
+}
+
+/* Subtle studio vignette — zero grid lines, zero neon glow */
+.darkroom-stage {
+  background:
+    radial-gradient(
+      68% 62% at 50% 45%,
+      var(--bg-stage-glow) 0%,
+      var(--bg-stage) 100%
+    );
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision hairline range slider for Gain */
+input[type="range"].sipat-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].sipat-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+input[type="range"].sipat-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4.5px;
+  border-radius: 999px;
+  background: #e5e9f0;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+input[type="range"].sipat-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #ffffff;
+}
+
+input[type="range"].sipat-slider::-moz-range-track {
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+input[type="range"].sipat-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: #e5e9f0;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+/* Subtle darkroom scrollbar inside Evidence Drawer */
+.sipat-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sipat-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sipat-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+}
+
+.sipat-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.18);
 }
