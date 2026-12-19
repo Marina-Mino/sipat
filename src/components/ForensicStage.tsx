@@ -532,7 +532,7 @@ export function ForensicStage({
                     fontWeight="600"
                     fontFamily="var(--font-sans-ui), system-ui, sans-serif"
                   >
-                    {t.lenses[activeLens].label.toUpperCase()} · {gain}×
+                    {t.lenses[activeLens].label.toUpperCase()} {gain}×
                   </text>
                 </g>
               </svg>

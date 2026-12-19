@@ -18,8 +18,8 @@ const DEMO_IDS: DemoCaseId[] = [
 ];
 
 /**
- * Floating left picture tray for clickable demo sample images — cleanly
- * separated from TopBar features and styled for both Light and Dark themes.
+ * Floating left picture tray for clickable demo sample images with crisp
+ * architectural contrast across both Light and Dark themes.
  */
 export function DemoSamplesRail({
   activeCase,
@@ -65,13 +65,14 @@ export function DemoSamplesRail({
       aria-label="Demo sample pictures"
       style={{
         backgroundColor: "var(--tray-bg)",
+        borderColor: "var(--tray-border)",
         boxShadow: "var(--tray-shadow)",
       }}
-      className="hidden md:flex flex-col gap-2 w-[104px] p-2 rounded-2xl backdrop-blur-xl border border-[var(--border-hairline)] select-none transition-colors"
+      className="hidden md:flex flex-col gap-2 w-[108px] p-2.5 rounded-2xl backdrop-blur-xl border select-none transition-colors"
     >
-      <div className="flex items-center gap-1.5 px-1 pt-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+      <div className="flex items-center gap-1.5 px-1 pt-0.5 text-[11.5px] font-semibold text-[var(--text-primary)]">
         <Images
-          className="w-3 h-3 shrink-0"
+          className="w-3.5 h-3.5 shrink-0"
           style={{ color: "var(--radar-green)" }}
         />
         <span className="truncate">{t.demoSamplesTitle}</span>
@@ -93,15 +94,18 @@ export function DemoSamplesRail({
                       borderColor: "var(--radar-green)",
                       backgroundColor: "var(--bg-hover)",
                     }
-                  : undefined
+                  : {
+                      backgroundColor: "var(--tray-tile-bg)",
+                      borderColor: "var(--border-hairline)",
+                    }
               }
-              className={`group flex flex-col items-center gap-1 p-1 rounded-xl border transition-all cursor-pointer ${
+              className={`group flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-all cursor-pointer ${
                 isActive
-                  ? ""
-                  : "bg-[var(--bg-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
+                  ? "border-[1.5px] shadow-[0_2px_12px_rgba(93,214,44,0.18)]"
+                  : "hover:border-[var(--border-strong)]"
               }`}
             >
-              <div className="relative w-full h-[54px] rounded-lg overflow-hidden bg-[var(--bg-stage)] border border-[var(--border-hairline)]">
+              <div className="relative w-full h-[52px] rounded-lg overflow-hidden bg-[var(--bg-stage)] border border-[var(--border-hairline)]">
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -114,16 +118,16 @@ export function DemoSamplesRail({
                 )}
                 {isActive && (
                   <span
-                    className="absolute top-1 right-1 w-2 h-2 rounded-full"
+                    className="absolute top-1 right-1 w-2 h-2 rounded-full ring-1 ring-white/70"
                     style={{ backgroundColor: "var(--radar-green)" }}
                   />
                 )}
               </div>
               <span
-                className={`text-[11px] font-medium leading-tight truncate max-w-full ${
+                className={`text-[11.5px] leading-tight truncate max-w-full ${
                   isActive
                     ? "text-[var(--text-primary)] font-semibold"
-                    : "text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
+                    : "text-[var(--text-secondary)] font-medium group-hover:text-[var(--text-primary)]"
                 }`}
               >
                 {labels[id]}

@@ -60,10 +60,10 @@ export function LensDock({
               title={`${t.lenses[lens].hint} (${idx + 1})`}
               onClick={() => onSelectLens(lens)}
               style={isActive ? { color: "var(--bubble-text)" } : undefined}
-              className={`relative px-3 py-1 text-[12px] font-medium rounded-full transition-colors cursor-pointer ${
+              className={`relative px-3 py-1 text-[12px] rounded-full transition-colors cursor-pointer ${
                 isActive
-                  ? ""
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "font-semibold"
+                  : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {isActive && (
@@ -81,7 +81,7 @@ export function LensDock({
 
       <span className="hidden sm:block h-4 w-px bg-[var(--border-hairline)]" />
 
-      {/* 3 Viewing Modes with matching glass bubble */}
+      {/* 3 Viewing Modes with matching translucent green glass bubble */}
       <div
         className="flex items-center gap-0.5 p-0.5 rounded-full"
         style={{ backgroundColor: "var(--dock-well)" }}
@@ -94,21 +94,17 @@ export function LensDock({
               id={`mode-btn-${mode}`}
               type="button"
               onClick={() => onSelectMode(mode)}
-              className={`relative px-2.5 py-1 text-[12px] font-medium rounded-full transition-colors cursor-pointer ${
+              className={`relative px-2.5 py-1 text-[12px] rounded-full transition-colors cursor-pointer ${
                 isActive
-                  ? "text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "font-semibold text-[var(--text-primary)]"
+                  : "font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {isActive && (
                 <motion.span
                   layoutId="active-mode-bubble"
                   transition={LIQUID_SPRING}
-                  style={{
-                    backgroundColor: "var(--mode-bubble-bg)",
-                    borderColor: "var(--mode-bubble-border)",
-                  }}
-                  className="absolute inset-0 rounded-full border"
+                  className="absolute inset-0 rounded-full ios-mode-bubble"
                 />
               )}
               <span className="relative z-10">{t.modes[mode]}</span>

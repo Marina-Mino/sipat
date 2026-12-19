@@ -72,7 +72,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     forge: "Forge",
     exportProof: "Export proof",
     dropToInspect: "Drop screenshot to inspect locally",
-    dropSubtitle: "PNG, JPEG, or WebP · Zero bytes leave your browser",
+    dropSubtitle: "PNG, JPEG, or WebP — Zero bytes leave your browser",
     analyzingPixels: "Scanning pixels…",
     runningOcr: "Running local WASM OCR…",
     lenses: {
@@ -145,7 +145,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       submit: "Forge & inspect",
       cancel: "Cancel",
     },
-    proofFooter: "Inspected locally with Sipat · Zero uploads",
+    proofFooter: "Inspected locally with Sipat — Zero uploads",
   },
   fil: {
     demoSamplesTitle: "Mga Sample",
@@ -156,7 +156,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     forge: "Mag-forge",
     exportProof: "I-save ang proof",
     dropToInspect: "I-drop ang screenshot para masuri nang lokal",
-    dropSubtitle: "PNG, JPEG, o WebP · Walang ina-upload sa server",
+    dropSubtitle: "PNG, JPEG, o WebP — Walang ina-upload sa server",
     analyzingPixels: "Sinusuri ang pixels…",
     runningOcr: "Binabasa ang resibo (WASM OCR)…",
     lenses: {
@@ -232,6 +232,6 @@ export const MESSAGES: Record<Locale, Messages> = {
       submit: "Gawin at suriin",
       cancel: "Kanselahin",
     },
-    proofFooter: "Sinuri nang lokal gamit ang Sipat · Zero uploads",
+    proofFooter: "Sinuri nang lokal gamit ang Sipat — Zero uploads",
   },
 };
