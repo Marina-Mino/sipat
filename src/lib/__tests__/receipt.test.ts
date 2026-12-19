@@ -157,11 +157,69 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     expect(drift?.method).toBe("ink-projection");
   });
 
-  it("OCR symbol fallback flags vertically displaced symbols when pixels are omitted", () => {
+  it("parses real GCash same-line Ref No. and Date without triggering a false Ref error", () => {
+    const ocr = makeOcr([
+      "GCash",
+      "Amount 608.00",
+      "Total Amount Sent ₱608.00",
+      "Ref No. 4048278962065 Dec 11, 2026 10:36 AM",
+    ]);
+
+    const res = auditReceiptText(ocr, 1284, 2505, Date.parse("2026-12-19T00:00:00Z"));
+    expect(res.isReceipt).toBe(true);
+    expect(res.flavor).toBe("gcash");
+    expect(res.amount).toBe(608);
+    expect(res.total).toBe(608);
+    expect(res.refNo).toBe("4048278962065");
+    expect(res.dateText).toBe("Dec 11, 2026 10:36 AM");
+    expect(res.findings).toEqual([]);
+  });
+
+  it("keeps far-apart left Ref No. and right Date columns isolated in baseline audit", () => {
+    const refWord = {
+      text: "4048278962065",
+      confidence: 95,
+      bbox: { x0: 140, y0: 1200, x1: 520, y1: 1236 },
+      symbols: "4048278962065".split("").map((ch, i) => ({
+        text: ch,
+        confidence: 95,
+        bbox: { x0: 140 + i * 28, y0: 1200, x1: 164 + i * 28, y1: 1236 },
+      })),
+    };
+    const dateTimeWord = {
+      text: "10:36",
+      confidence: 95,
+      bbox: { x0: 980, y0: 1206, x1: 1120, y1: 1244 },
+      symbols: "10:36".split("").map((ch, i) => ({
+        text: ch,
+        confidence: 95,
+        bbox: { x0: 980 + i * 24, y0: 1206, x1: 1000 + i * 24, y1: 1244 },
+      })),
+    };
+    const line: OcrLine = {
+      text: "Ref No. 4048278962065 Dec 11, 2026 10:36 AM",
+      confidence: 95,
+      bbox: { x0: 100, y0: 1200, x1: 1180, y1: 1244 },
+      words: [refWord, dateTimeWord],
+    };
+
+    const audit = auditTypographyBaselines([line], 1284, 2505);
+    expect(audit.anomalies).toEqual([]);
+  });
+
+  it("ignores curved-glyph overshoot (opposite top/bottom shifts) and flags rigid +4px vertical splices", () => {
     const ocr = makeOcr(["PHP 15,000.00"]);
-    // Displace first two digits ("1", "5") downward by +4px
     const amountWord = ocr.lines[0].words[1];
+
+    // Curved overshoot on digit "0": extends 3px higher at top AND 3px lower at bottom (opposite signs)
+    amountWord.symbols[3].bbox.y0 -= 3;
+    amountWord.symbols[3].bbox.y1 += 3;
+    expect(auditTypographyBaselines(ocr.lines, 540, 820).anomalies).toEqual([]);
+
+    // Genuine rigid vertical splice: BOTH y0 and y1 shift downward by +4px on leading digits "1", "5"
+    amountWord.symbols[0].bbox.y0 += 4;
     amountWord.symbols[0].bbox.y1 += 4;
+    amountWord.symbols[1].bbox.y0 += 4;
     amountWord.symbols[1].bbox.y1 += 4;
 
     const audit = auditTypographyBaselines(ocr.lines, 540, 820);

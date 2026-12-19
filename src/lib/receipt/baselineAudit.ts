@@ -3,6 +3,7 @@ import type {
   BaselineAuditResult,
   OcrBbox,
   OcrLine,
+  OcrWord,
 } from "./types";
 
 interface GlyphColumn {
@@ -23,10 +24,11 @@ function median(values: number[]): number {
 }
 
 /**
- * Pixel-level connected-column ink projection inside an OCR bounding box.
- * Even when Tesseract merges "15,000.00" into one word token, scanning column
- * ink extents extracts each individual digit's exact pixel floor (y1) and
- * catches spliced-digit vertical shifts (>= 2.2px) with mathematical precision.
+ * Pixel-level connected-column ink projection inside a contiguous numeric token.
+ * To prevent false positives on real 3x Retina phone screenshots (font hinting,
+ * smaller decimal sizes, or currency glyphs), this requires a genuine rigid
+ * vertical translation where BOTH the glyph's bottom (y1) AND top (y0) shift in
+ * the same direction by >= max(2.6px, 11% of glyph cap height).
  */
 export function measureInkGlyphDrift(
   rgba: Uint8ClampedArray,
@@ -59,7 +61,6 @@ export function measureInkGlyphDrift(
   const bgLuma = bgCount > 0 ? bgSum / bgCount : 255;
   const darkOnLight = bgLuma >= 128;
 
-  // Compute per-column ink top (colMinY) and bottom (colMaxY)
   const colMinY = new Int32Array(rw).fill(-1);
   const colMaxY = new Int32Array(rw).fill(-1);
 
@@ -70,7 +71,7 @@ export function measureInkGlyphDrift(
       const p = (y * imageWidth + x) * 4;
       const luma = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
       const contrast = darkOnLight ? bgLuma - luma : luma - bgLuma;
-      if (contrast > 52) {
+      if (contrast > 56) {
         if (colMinY[dx] === -1) colMinY[dx] = y;
         colMaxY[dx] = y;
       }
@@ -107,19 +108,34 @@ export function measureInkGlyphDrift(
     }
   }
 
-  if (rawGlyphs.length < 3) return null;
+  if (rawGlyphs.length < 4) return null;
 
-  // Exclude short punctuation marks (commas, periods, hyphens) so only full-height
-  // digits/letters are compared against the shared row baseline
+  // Exclude punctuation (commas, periods, masked dots) and ignore a leading currency symbol (₱ / P)
   const maxHeight = Math.max(...rawGlyphs.map((g) => g.height));
-  const fullGlyphs = rawGlyphs.filter((g) => g.height >= maxHeight * 0.62);
-  if (fullGlyphs.length < 3) return null;
+  let fullGlyphs = rawGlyphs.filter((g) => g.height >= maxHeight * 0.72);
+  if (/^[₱P£E]/i.test(tokenText.trim()) && fullGlyphs.length >= 5) {
+    fullGlyphs = fullGlyphs.slice(1);
+  }
+  if (fullGlyphs.length < 4) return null;
 
   const medBottom = median(fullGlyphs.map((g) => g.y1));
+  const medTop = median(fullGlyphs.map((g) => g.y0));
   const medHeight = median(fullGlyphs.map((g) => g.height));
 
-  // Find the most vertically displaced glyph (or contiguous displaced prefix like "15")
-  const shifted = fullGlyphs.filter((g) => Math.abs(g.y1 - medBottom) >= 2.0);
+  // Scale minimum vertical drift to glyph cap height (prevents 2-3px Retina hinting noise)
+  const minShiftPx = Math.max(2.6, medHeight * 0.095);
+
+  // Require rigid vertical shift: BOTH top (y0) and bottom (y1) shifted in the same direction
+  const shifted = fullGlyphs.filter((g) => {
+    const dBottom = g.y1 - medBottom;
+    const dTop = g.y0 - medTop;
+    return (
+      Math.abs(dBottom) >= minShiftPx &&
+      Math.abs(dTop) >= minShiftPx * 0.65 &&
+      Math.sign(dBottom) === Math.sign(dTop)
+    );
+  });
+
   if (shifted.length === 0) return null;
 
   let worst = shifted[0];
@@ -132,12 +148,6 @@ export function measureInkGlyphDrift(
     }
   }
 
-  // Require at least 2.2px absolute shift AND >= 7% of glyph cap height (prevents anti-aliasing noise)
-  if (worstAbs < 2.2 || worstAbs / Math.max(1, medHeight) < 0.07) {
-    return null;
-  }
-
-  // Group all glyphs displaced in the same direction for a tight highlight box
   const signedDrift = worst.y1 - medBottom;
   const sameDir = shifted.filter(
     (g) =>
@@ -158,7 +168,7 @@ export function measureInkGlyphDrift(
     id: `baseline-${Math.round(bx0)}-${Math.round(by0)}`,
     tokenText: tokenText.trim(),
     driftPx: Number(signedDrift.toFixed(1)),
-    severity: worstAbs >= 3.0 ? "high" : "medium",
+    severity: worstAbs >= Math.max(3.2, medHeight * 0.12) ? "high" : "medium",
     method: "ink-projection",
     box: { x, y, w, h },
     cx: x + w / 2,
@@ -167,35 +177,38 @@ export function measureInkGlyphDrift(
 }
 
 /**
- * Pure OCR-symbol fallback baseline audit when raw pixels are not supplied
- * (e.g., unit tests or pre-extracted OCR words).
+ * Pure OCR-symbol fallback baseline audit for a single contiguous numeric token.
  */
-export function auditLineSymbolsBaseline(
-  line: OcrLine,
+export function auditWordSymbolsBaseline(
+  word: OcrWord,
   imageWidth: number,
   imageHeight: number
 ): BaselineAnomaly | null {
-  const numericWords = line.words.filter((w) => /\d/.test(w.text));
-  const allSymbols = numericWords
-    .flatMap((w) => w.symbols)
-    .filter((s) => /[0-9A-Z]/.test(s.text));
+  const digitSymbols = word.symbols.filter((s) => /\d/.test(s.text));
+  if (digitSymbols.length < 4) return null;
 
-  if (allSymbols.length < 3) return null;
+  const medY1 = median(digitSymbols.map((s) => s.bbox.y1));
+  const medY0 = median(digitSymbols.map((s) => s.bbox.y0));
+  const medH = median(digitSymbols.map((s) => s.bbox.y1 - s.bbox.y0));
+  const minShiftPx = Math.max(2.6, medH * 0.095);
 
-  const medY1 = median(allSymbols.map((s) => s.bbox.y1));
-  const medH = median(allSymbols.map((s) => s.bbox.y1 - s.bbox.y0));
-
-  let worst = allSymbols[0];
+  let worst: (typeof digitSymbols)[number] | null = null;
   let worstAbs = 0;
-  for (const sym of allSymbols) {
-    const abs = Math.abs(sym.bbox.y1 - medY1);
-    if (abs > worstAbs) {
-      worstAbs = abs;
+  for (const sym of digitSymbols) {
+    const dBottom = sym.bbox.y1 - medY1;
+    const dTop = sym.bbox.y0 - medY0;
+    if (
+      Math.abs(dBottom) >= minShiftPx &&
+      Math.abs(dTop) >= minShiftPx * 0.65 &&
+      Math.sign(dBottom) === Math.sign(dTop) &&
+      Math.abs(dBottom) > worstAbs
+    ) {
+      worstAbs = Math.abs(dBottom);
       worst = sym;
     }
   }
 
-  if (worstAbs < 2.2 || worstAbs / Math.max(1, medH) < 0.07) return null;
+  if (!worst) return null;
 
   const drift = worst.bbox.y1 - medY1;
   const x = Math.max(0, worst.bbox.x0 / imageWidth);
@@ -205,9 +218,9 @@ export function auditLineSymbolsBaseline(
 
   return {
     id: `baseline-sym-${Math.round(worst.bbox.x0)}-${Math.round(worst.bbox.y0)}`,
-    tokenText: numericWords.map((w) => w.text).join(" "),
+    tokenText: word.text.trim(),
     driftPx: Number(drift.toFixed(1)),
-    severity: worstAbs >= 3.0 ? "high" : "medium",
+    severity: worstAbs >= Math.max(3.2, medH * 0.12) ? "high" : "medium",
     method: "ocr-symbols",
     box: { x, y, w, h },
     cx: x + w / 2,
@@ -215,9 +228,19 @@ export function auditLineSymbolsBaseline(
   };
 }
 
+function isDateOrPhoneToken(text: string): boolean {
+  if (/[•*+]/.test(text)) return true;
+  if (/^\d{1,2}:\d{2}/.test(text)) return true;
+  if (/^20\d{2}$/.test(text)) return true;
+  return false;
+}
+
 /**
- * Audits numeric and amount lines for typography baseline misalignment,
- * preferring direct pixel ink-projection when RGBA pixels are available.
+ * Audits numeric token clusters (amounts like "15,000.00" or Ref numbers like
+ * "4048278962065"). Adjacent same-column numeric fragments (e.g. a shifted "15"
+ * split from ",000.00" or spaced GCash Ref groups) are clustered ONLY when their
+ * horizontal gap is narrow (<= 1.4x glyph height), so left/right receipt columns
+ * (like Ref No. vs. Date) never collide.
  */
 export function auditTypographyBaselines(
   lines: OcrLine[],
@@ -230,41 +253,90 @@ export function auditTypographyBaselines(
   let checkedLines = 0;
   let maxDriftPx = 0;
 
-  // Focus on numeric lines (amounts, totals, reference numbers) where splicing happens
-  const targetLines = lines.filter((line) => /\d{2,}/.test(line.text));
+  for (const line of lines) {
+    // Skip phone number rows (+63, 09xx, masked dots)
+    if (/\+63|\b09\d{2}[\s.-]*\d{3}|[•*]{2,}/.test(line.text)) continue;
 
-  for (const line of targetLines) {
-    checkedLines++;
-    // Isolate the numeric token cluster on the line (e.g., "15,000.00" without "PHP" or "Amount")
-    const numericWords = line.words.filter((w) => /\d/.test(w.text));
-    if (numericWords.length === 0) continue;
+    // Collect numeric words on the line (excluding date/time/phone tokens)
+    const rawNumericWords = line.words
+      .filter((w) => /\d/.test(w.text) && !isDateOrPhoneToken(w.text))
+      .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+    if (rawNumericWords.length === 0) continue;
 
-    const clusterBbox: OcrBbox = {
-      x0: Math.min(...numericWords.map((w) => w.bbox.x0)),
-      y0: Math.min(...numericWords.map((w) => w.bbox.y0)),
-      x1: Math.max(...numericWords.map((w) => w.bbox.x1)),
-      y1: Math.max(...numericWords.map((w) => w.bbox.y1)),
-    };
-    const tokenText = numericWords.map((w) => w.text).join(" ");
-
-    const hit = rgba
-      ? measureInkGlyphDrift(
-          rgba,
-          imageWidth,
-          imageHeight,
-          clusterBbox,
-          tokenText
-        ) ?? auditLineSymbolsBaseline(line, imageWidth, imageHeight)
-      : auditLineSymbolsBaseline(line, imageWidth, imageHeight);
-
-    if (hit) {
-      maxDriftPx = Math.max(maxDriftPx, Math.abs(hit.driftPx));
-      anomalies.push(hit);
+    // Group horizontally adjacent numeric words within the same column
+    const clusters: OcrWord[][] = [];
+    for (const w of rawNumericWords) {
+      const prevCluster = clusters[clusters.length - 1];
+      if (prevCluster) {
+        const prev = prevCluster[prevCluster.length - 1];
+        const refH = Math.max(
+          10,
+          (prev.bbox.y1 - prev.bbox.y0 + (w.bbox.y1 - w.bbox.y0)) / 2
+        );
+        const gap = w.bbox.x0 - prev.bbox.x1;
+        if (gap <= refH * 1.4) {
+          prevCluster.push(w);
+          continue;
+        }
+      }
+      clusters.push([w]);
     }
+
+    let lineChecked = false;
+    for (const cluster of clusters) {
+      const joinedText = cluster.map((w) => w.text).join(" ");
+      const totalDigits = joinedText.replace(/\D/g, "").length;
+      if (totalDigits < 4) continue;
+
+      lineChecked = true;
+      const mergedWord: OcrWord = {
+        text: joinedText,
+        confidence:
+          cluster.reduce((acc, w) => acc + w.confidence, 0) / cluster.length,
+        bbox: {
+          x0: Math.min(...cluster.map((w) => w.bbox.x0)),
+          y0: Math.min(...cluster.map((w) => w.bbox.y0)),
+          x1: Math.max(...cluster.map((w) => w.bbox.x1)),
+          y1: Math.max(...cluster.map((w) => w.bbox.y1)),
+        },
+        symbols: cluster.flatMap((w) => w.symbols),
+      };
+
+      // Trim leading currency symbols from the crop bbox when symbol bboxes exist
+      let targetBbox = mergedWord.bbox;
+      let targetText = mergedWord.text;
+      const digitSyms = mergedWord.symbols.filter((s) => /[\d,.]/.test(s.text));
+      if (digitSyms.length >= 4) {
+        targetBbox = {
+          x0: Math.min(...digitSyms.map((s) => s.bbox.x0)),
+          y0: Math.min(...digitSyms.map((s) => s.bbox.y0)),
+          x1: Math.max(...digitSyms.map((s) => s.bbox.x1)),
+          y1: Math.max(...digitSyms.map((s) => s.bbox.y1)),
+        };
+        targetText = digitSyms.map((s) => s.text).join("");
+      }
+
+      const hit = rgba
+        ? measureInkGlyphDrift(
+            rgba,
+            imageWidth,
+            imageHeight,
+            targetBbox,
+            targetText
+          )
+        : auditWordSymbolsBaseline(mergedWord, imageWidth, imageHeight);
+
+      if (hit) {
+        maxDriftPx = Math.max(maxDriftPx, Math.abs(hit.driftPx));
+        anomalies.push(hit);
+      }
+    }
+
+    if (lineChecked) checkedLines++;
   }
 
-  // Extra safeguard: if priorityAmountBbox was identified and not already caught, run ink check on it
-  if (anomalies.length === 0 && priorityAmountBbox && rgba) {
+  // Fallback only if OCR didn't segment individual words on the priority amount line
+  if (anomalies.length === 0 && priorityAmountBbox && rgba && checkedLines === 0) {
     const hit = measureInkGlyphDrift(
       rgba,
       imageWidth,

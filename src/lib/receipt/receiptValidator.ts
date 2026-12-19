@@ -79,16 +79,36 @@ function parseRefNumber(lines: OcrLine[]): {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id/i.test(line.text)) {
-      const sameLine = line.text.match(
-        /(?:ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id)[:\s#-]*([A-Z0-9][A-Z0-9\s-]{6,22})/i
+      // Strip trailing same-line date/time text (real GCash puts "Ref No. 4048278962065  Dec 11, 2026" on one row)
+      const beforeDate = line.text.split(
+        /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\b/i
+      )[0];
+
+      // 1. Prefer pure digit reference runs (supports spaced GCash format "4018 729 551042" and unspaced "4048278962065")
+      const numericMatch = beforeDate.match(
+        /(?:ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id)[:\s#-]*(\d[\d\s-]{5,18}\d)/i
       );
-      if (sameLine && /\d{5,}/.test(sameLine[1].replace(/\s+/g, ""))) {
-        return { refNo: sameLine[1].trim(), bbox: line.bbox };
+      if (numericMatch) {
+        return { refNo: numericMatch[1].trim(), bbox: line.bbox };
       }
-      // Check immediately following line if label and value are stacked
+
+      // 2. Fallback for alphanumeric Reference IDs (e.g., Maya) without grabbing trailing words
+      const alphaMatch = beforeDate.match(
+        /(?:ref(?:erence)?\s*(?:no\.?|id|#)?|transaction\s*id)[:\s#-]*([A-Z0-9][A-Z0-9-]{7,20})/i
+      );
+      if (alphaMatch && /\d{4,}/.test(alphaMatch[1])) {
+        return { refNo: alphaMatch[1].trim(), bbox: line.bbox };
+      }
+
+      // 3. Check immediately following line if label and value are stacked
       const next = lines[i + 1];
-      if (next && /^[A-Z0-9\s-]{8,22}$/i.test(next.text.trim())) {
-        return { refNo: next.text.trim(), bbox: next.bbox };
+      if (next) {
+        const nextClean = next.text
+          .split(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\b/i)[0]
+          .trim();
+        if (/^\d[\d\s-]{7,18}\d$/.test(nextClean) || /^[A-Z0-9-]{8,20}$/i.test(nextClean)) {
+          return { refNo: nextClean, bbox: next.bbox };
+        }
       }
     }
   }

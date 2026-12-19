@@ -106,8 +106,29 @@ describe("binaryInject + binaryWalker round-trip", () => {
     expect(result.extensionMismatch).toBe(true);
   });
 
-  it("flags JPEG APP13 Photoshop 8BIM markers", () => {
-    const payload = new TextEncoder().encode("Photoshop 3.0\x008BIM");
+  it("treats standard iOS/camera JPEG APP13 IPTC 8BIM containers as neutral metadata", () => {
+    const payload = new TextEncoder().encode("Photoshop 3.0\x008BIM\x04\x04\x00\x00");
+    const segLen = payload.length + 2;
+    const buf = new Uint8Array(2 + 2 + segLen + 2);
+    const v = new DataView(buf.buffer);
+    buf[0] = 0xff;
+    buf[1] = 0xd8;
+    buf[2] = 0xff;
+    buf[3] = 0xed; // APP13
+    v.setUint16(4, segLen, false);
+    buf.set(payload, 6);
+    buf[6 + payload.length] = 0xff;
+    buf[7 + payload.length] = 0xd9;
+
+    const result = walkImageBinary(buf.buffer, "IMG_5736.JPG");
+    expect(result.hasPhotoshopMarker).toBe(false);
+    expect(result.editorHits).toEqual([]);
+  });
+
+  it("flags explicit Adobe Photoshop signatures inside JPEG APP13", () => {
+    const payload = new TextEncoder().encode(
+      "Photoshop 3.0\x008BIM Adobe Photoshop 2025 (Macintosh)"
+    );
     const segLen = payload.length + 2;
     const buf = new Uint8Array(2 + 2 + segLen + 2);
     const v = new DataView(buf.buffer);

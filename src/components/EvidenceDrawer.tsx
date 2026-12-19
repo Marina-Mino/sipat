@@ -91,6 +91,9 @@ export function EvidenceDrawer({
         : t.verdict.suspicious(signalCount);
 
   const hasMetadataAlert = Boolean(metadata?.hasSuspiciousSignal);
+  const hasMathMismatch = Boolean(
+    receipt?.findings.some((f) => f.code === "AMOUNT_TOTAL_MISMATCH")
+  );
   const hasReceiptAlert = (receipt?.findings.length ?? 0) > 0;
   const hasBaselineAlert = (baseline?.anomalies.length ?? 0) > 0;
   const isPng = metadata?.binary.format === "PNG";
@@ -357,13 +360,17 @@ export function EvidenceDrawer({
                     : "var(--signal-clean)",
                 }}
               >
-                {hasReceiptAlert
+                {hasMathMismatch
                   ? locale === "fil"
                     ? "Hindi tugma"
                     : "Mismatch"
-                  : locale === "fil"
-                    ? "Tugma"
-                    : "Verified"}
+                  : hasReceiptAlert
+                    ? locale === "fil"
+                      ? "May puna"
+                      : "Flagged"
+                    : locale === "fil"
+                      ? "Tugma"
+                      : "Verified"}
               </span>
             ) : (
               <span className="text-[12px] text-[var(--text-muted)]">—</span>
@@ -394,7 +401,7 @@ export function EvidenceDrawer({
                 <dd
                   className="text-right font-bold"
                   style={{
-                    color: hasReceiptAlert
+                    color: hasMathMismatch
                       ? "var(--signal-alert)"
                       : "var(--text-primary)",
                   }}

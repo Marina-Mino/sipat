@@ -88,6 +88,38 @@ describe("pixel forensics engine", () => {
     expect(detectHotspots(uiScalar, W, H, "coverup", { minTileEnergy: 58 })).toEqual([]);
   });
 
+  it("ignores legitimate full-width two-tone GCash receipt sections while still flagging localized cover-up boxes", () => {
+    const W = 240;
+    const H = 360;
+    // Outer blue GCash frame (#007DFE)
+    const cleanTwoTone = makeSolidRgba(W, H, 0, 125, 254);
+    // Top pure white receipt card (#FFFFFF) with a real GCash pale-blue phone pill (#EEF5FF)
+    paintRect(cleanTwoTone, W, 18, 24, 204, 170, 255, 255, 255);
+    paintRect(cleanTwoTone, W, 62, 46, 116, 24, 238, 245, 255);
+    // Bottom full-width subtly tinted Ref No. stub (#F8FAFC)
+    paintRect(cleanTwoTone, W, 18, 194, 204, 140, 248, 250, 252);
+
+    const cleanScalar = computeCoverUpScalar(cleanTwoTone, W, H);
+    expect(
+      detectHotspots(cleanScalar, W, H, "coverup", {
+        zThreshold: 2.75,
+        minTileEnergy: 64,
+      })
+    ).toEqual([]);
+
+    // Now paint a localized #F8F9FC cover-up box inside the white amount section
+    const tamperedTwoTone = new Uint8ClampedArray(cleanTwoTone);
+    paintRect(tamperedTwoTone, W, 56, 84, 128, 42, 248, 249, 252);
+    const tamperedScalar = computeCoverUpScalar(tamperedTwoTone, W, H);
+    const pins = detectHotspots(tamperedScalar, W, H, "coverup", {
+      zThreshold: 2.75,
+      minTileEnergy: 64,
+    });
+    expect(pins.length).toBe(1);
+    expect(pins[0].cy).toBeGreaterThan(0.2);
+    expect(pins[0].cy).toBeLessThan(0.45);
+  });
+
   it("emits zero false-positive hotspots on a uniform untouched image", () => {
     const W = 160;
     const H = 160;

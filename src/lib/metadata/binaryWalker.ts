@@ -41,7 +41,10 @@ export interface BinaryWalkResult {
 
 const KNOWN_EDITORS: { name: string; pattern: RegExp }[] = [
   { name: "Canva", pattern: /\bcanva\b/i },
-  { name: "Adobe Photoshop", pattern: /photoshop|8bim/i },
+  {
+    name: "Adobe Photoshop",
+    pattern: /adobe\s+photoshop|photoshop\s+(?:cc|cs\d?|20\d\d|elements|express)/i,
+  },
   { name: "Photopea", pattern: /\bphotopea\b/i },
   { name: "PicsArt", pattern: /\bpicsart\b/i },
   { name: "GIMP", pattern: /\bgimp\b/i },
@@ -58,8 +61,8 @@ const JPEG_MARKER_NAMES: Record<number, string> = {
   0xe0: "APP0 (JFIF)",
   0xe1: "APP1 (EXIF / XMP)",
   0xe2: "APP2 (ICC Profile)",
-  0xed: "APP13 (Photoshop 8BIM)",
-  0xee: "APP14 (Adobe)",
+  0xed: "APP13 (IPTC / 8BIM Metadata)",
+  0xee: "APP14 (Adobe Transform)",
   0xdb: "DQT (Quantization Table)",
   0xc0: "SOF0 (Baseline DCT)",
   0xc2: "SOF2 (Progressive DCT)",
@@ -397,10 +400,15 @@ export function walkImageBinary(
             : `${payloadLen} bytes`;
         scanEditorHits(text, "JPEG APP1", editorHits);
       } else if (marker === 0xed) {
-        hasPhotoshopMarker = true;
         const text = decodeAscii(bytes, payloadStart, Math.min(payloadLen, 2048));
-        preview = "Photoshop 8BIM block";
-        scanEditorHits(`Photoshop ${text}`, "JPEG APP13", editorHits);
+        // iOS ImageIO and cameras store standard IPTC data in APP13 ("Photoshop 3.0 8BIM").
+        // Only treat it as a Photoshop edit marker if explicit Adobe Photoshop app strings appear.
+        const explicitPhotoshop = /adobe\s+photoshop|photoshop\s+(?:cc|cs\d?|20\d\d)/i.test(text);
+        if (explicitPhotoshop) {
+          hasPhotoshopMarker = true;
+        }
+        preview = explicitPhotoshop ? "Adobe Photoshop APP13" : "IPTC / 8BIM metadata";
+        scanEditorHits(text, "JPEG APP13", editorHits);
       } else if (marker === 0xee) {
         hasAdobeMarker = true;
         preview = "Adobe transform marker";

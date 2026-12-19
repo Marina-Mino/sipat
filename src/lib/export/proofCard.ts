@@ -755,6 +755,9 @@ export function renderProofCardCanvas(
 
   // Section 3: Receipt Math
   const isReceipt = Boolean(input.receipt?.isReceipt);
+  const hasMathMismatch = Boolean(
+    input.receipt?.findings.some((f) => f.code === "AMOUNT_TOTAL_MISMATCH")
+  );
   const hasReceiptAlert = (input.receipt?.findings.length ?? 0) > 0;
   drawFeatureHeader(
     ctx,
@@ -763,13 +766,17 @@ export function renderProofCardCanvas(
     rw,
     t.sections.receipt,
     isReceipt
-      ? hasReceiptAlert
+      ? hasMathMismatch
         ? input.locale === "fil"
           ? "Hindi tugma"
           : "Mismatch"
-        : input.locale === "fil"
-          ? "Tugma"
-          : "Verified"
+        : hasReceiptAlert
+          ? input.locale === "fil"
+            ? "May puna"
+            : "Flagged"
+          : input.locale === "fil"
+            ? "Tugma"
+            : "Verified"
       : "—",
     isReceipt
       ? hasReceiptAlert
@@ -789,7 +796,7 @@ export function renderProofCardCanvas(
       [
         "Total",
         formatPeso(input.receipt.total),
-        hasReceiptAlert ? pal.alertColor : pal.textPrimary,
+        hasMathMismatch ? pal.alertColor : pal.textPrimary,
         true,
       ],
     ];

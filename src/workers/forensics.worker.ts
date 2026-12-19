@@ -44,17 +44,17 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
       for (let i = 0; i < elaScalar.length; i++) elaSum += elaScalar[i];
       const elaMeanEnergy = elaScalar.length > 0 ? elaSum / elaScalar.length : 0;
 
-      // Detect localized hotspots: Cover-Up catches subtle paint-over patches on both PNG & JPEG;
-      // ELA catches multi-generation JPEG splices while ignoring single-pass compression floors.
+      // Detect localized hotspots: row-relative Cover-Up catches localized paint-over patches
+      // without firing on two-tone receipt stubs; ELA catches strong multi-generation JPEG splices.
       const coverPins = detectHotspots(coverupScalar, width, height, "coverup", {
-        zThreshold: 2.4,
-        minTileEnergy: 58,
+        zThreshold: 2.75,
+        minTileEnergy: 64,
       });
       const elaPins = isLosslessPng
         ? []
         : detectHotspots(elaScalar, width, height, "ela", {
-            zThreshold: 2.75,
-            minTileEnergy: 38,
+            zThreshold: 3.1,
+            minTileEnergy: 46,
           });
       const hotspots = mergeMultiLensHotspots([coverPins, elaPins], 4);
 
