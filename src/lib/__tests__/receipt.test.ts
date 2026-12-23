@@ -255,7 +255,7 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
       "Amount PHP 500",
       "Transfer Fee No fee",
       "Total PHP 500",
-      "Reference ID SB9876543210",
+      "Reference ID SB4918204731",
     ]);
 
     const res = auditReceiptText(ocr, 1080, 2400, Date.parse("2026-12-19T00:00:00Z"));
@@ -263,7 +263,58 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     expect(res.amount).toBe(500);
     expect(res.fee).toBe(0);
     expect(res.total).toBe(500);
-    expect(res.refNo).toBe("SB9876543210");
+    expect(res.refNo).toBe("SB4918204731");
     expect(res.findings).toEqual([]);
+  });
+
+  it("flags synthetic sequential or repeated placeholder reference numbers", () => {
+    const seqOcr = makeOcr([
+      "GCash Express Send Receipt",
+      "Amount PHP 5,000.00",
+      "Total Amount Sent PHP 5,000.00",
+      "Ref No. 1234567890123",
+    ]);
+    const seqRes = auditReceiptText(seqOcr, 540, 820, Date.parse("2026-12-19T00:00:00Z"));
+    expect(seqRes.findings.some((f) => f.code === "INVALID_REF_FORMAT")).toBe(true);
+
+    const zerosOcr = makeOcr([
+      "Maya Transfer",
+      "Amount PHP 5,000.00",
+      "Total PHP 5,000.00",
+      "Reference ID 000000000000",
+    ]);
+    const zerosRes = auditReceiptText(zerosOcr, 540, 820, Date.parse("2026-12-19T00:00:00Z"));
+    expect(zerosRes.findings.some((f) => f.code === "INVALID_REF_FORMAT")).toBe(true);
+  });
+
+  it("flags AI-like per-digit height warping across a uniform numeric string", () => {
+    const W = 220;
+    const H = 120;
+    const rgba = new Uint8ClampedArray(W * H * 4);
+    rgba.fill(255);
+    const bbox = { x0: 14, y0: 32, x1: 190, y1: 78 };
+
+    // Paint 7 aligned digits where digit #3 is unnaturally warped 8px shorter (27% height drop)
+    const digitW = 12;
+    const baseBottom = 70;
+    for (let d = 0; d < 7; d++) {
+      const x0 = 20 + d * (digitW + 8);
+      const h = d === 3 ? 21 : 30;
+      const y0 = baseBottom - h;
+      for (let y = y0; y < baseBottom; y++) {
+        for (let x = x0; x < x0 + digitW; x++) {
+          const p = (y * W + x) * 4;
+          rgba[p] = 15;
+          rgba[p + 1] = 23;
+          rgba[p + 2] = 42;
+          rgba[p + 3] = 255;
+        }
+      }
+    }
+
+    const warpHit = measureInkGlyphDrift(rgba, W, H, bbox, "4048278");
+    expect(warpHit).not.toBeNull();
+    expect(warpHit?.severity).toBe("medium");
+    expect(Math.abs(warpHit?.driftPx ?? 0)).toBeGreaterThanOrEqual(7);
   });
 });

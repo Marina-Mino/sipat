@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildC2paJumbfBox,
   crc32,
+  injectJpegC2paApp11,
   injectJpegComment,
+  injectPngCabxChunk,
   injectPngTextChunk,
 } from "../demo/binaryInject";
+import { inspectImageMetadata } from "../metadata";
 import { walkImageBinary } from "../metadata/binaryWalker";
 
 function buildMinimalPng(width: number, height: number): Uint8Array {
@@ -188,7 +192,6 @@ describe("binaryInject + binaryWalker round-trip", () => {
     buf[buf.length - 2] = 0xff;
     buf[buf.length - 1] = 0xd9;
 
-    const { inspectImageMetadata } = await import("../metadata");
     const report = await inspectImageMetadata(buf.buffer, "messenger-receipt.jpg");
     expect(report.binary.jpegEstimatedQuality).toBeGreaterThanOrEqual(72);
     expect(report.binary.jpegEstimatedQuality).toBeLessThanOrEqual(76);
@@ -196,5 +199,157 @@ describe("binaryInject + binaryWalker round-trip", () => {
     expect(report.findings.some((f) => f.code === "LOW_QUALITY_JPEG" && f.severity === "info")).toBe(
       true
     );
+  });
+
+  it("reassembles fragmented JPEG APP11 C2PA packets and identifies OpenAI / ChatGPT trainedAlgorithmicMedia", async () => {
+    const jumbf = buildC2paJumbfBox({
+      generator: "OpenAI / ChatGPT GPT-Image",
+      digitalSourceType: "trainedAlgorithmicMedia",
+    });
+    // Split JUMBF payload across two APP11 packets (Z=1 and Z=2) to test real multi-packet reassembly
+    const split = Math.floor(jumbf.length / 2);
+    const part1 = jumbf.subarray(0, split);
+    const part2 = jumbf.subarray(split);
+
+    const makeApp11 = (seq: number, payload: Uint8Array) => {
+      const segLen = 2 + 8 + payload.length;
+      const seg = new Uint8Array(2 + segLen);
+      const v = new DataView(seg.buffer);
+      seg[0] = 0xff;
+      seg[1] = 0xeb;
+      v.setUint16(2, segLen, false);
+      seg[4] = 0x4a; // 'J'
+      seg[5] = 0x50; // 'P'
+      v.setUint16(6, 1, false); // En = 1
+      v.setUint32(8, seq, false); // Z = seq
+      seg.set(payload, 12);
+      return seg;
+    };
+
+    const seg1 = makeApp11(1, part1);
+    const seg2 = makeApp11(2, part2);
+    const jpg = new Uint8Array(2 + seg1.length + seg2.length + 2);
+    jpg[0] = 0xff;
+    jpg[1] = 0xd8;
+    jpg.set(seg1, 2);
+    jpg.set(seg2, 2 + seg1.length);
+    jpg[jpg.length - 2] = 0xff;
+    jpg[jpg.length - 1] = 0xd9;
+
+    const report = await inspectImageMetadata(jpg.buffer, "ai-receipt.jpg");
+    expect(report.binary.hasC2paManifest).toBe(true);
+    expect(report.aiProvenance?.origin).toBe("ai-generated");
+    expect(report.aiProvenance?.generator).toBe("OpenAI / ChatGPT");
+    expect(report.hasSuspiciousSignal).toBe(true);
+    expect(report.findings.some((f) => f.code === "AI_GENERATED_PROVENANCE")).toBe(true);
+  });
+
+  it("detects PNG caBX C2PA AI-edited provenance (Google Gemini compositeWithTrainedAlgorithmicMedia)", async () => {
+    const png = buildMinimalPng(1080, 1920);
+    const jumbf = buildC2paJumbfBox({
+      generator: "Google Gemini Imagen 3",
+      digitalSourceType: "compositeWithTrainedAlgorithmicMedia",
+      action: "c2pa.edited",
+    });
+    const tagged = injectPngCabxChunk(png, jumbf);
+    const ab = tagged.buffer.slice(
+      tagged.byteOffset,
+      tagged.byteOffset + tagged.byteLength
+    ) as ArrayBuffer;
+
+    const report = await inspectImageMetadata(ab, "gemini-edit.png");
+    expect(report.binary.hasC2paManifest).toBe(true);
+    expect(report.aiProvenance?.origin).toBe("ai-edited");
+    expect(report.aiProvenance?.generator).toBe("Google Gemini / Imagen");
+    expect(report.hasSuspiciousSignal).toBe(true);
+  });
+
+  it("treats camera-signed C2PA digitalCapture as clean trust info (zero false positives)", async () => {
+    const jpg = buildMinimalJpeg(1200, 1600);
+    const signed = injectJpegC2paApp11(jpg, {
+      generator: "Leica M11-P Camera Firmware",
+      digitalSourceType: "digitalCapture",
+    });
+    const ab = signed.buffer.slice(
+      signed.byteOffset,
+      signed.byteOffset + signed.byteLength
+    ) as ArrayBuffer;
+
+    const report = await inspectImageMetadata(ab, "leica-real.jpg");
+    expect(report.binary.hasC2paManifest).toBe(true);
+    expect(report.aiProvenance?.origin).toBe("camera-signed");
+    expect(report.hasSuspiciousSignal).toBe(false);
+    expect(
+      report.findings.some((f) => f.code === "C2PA_CAMERA_SIGNED" && f.severity === "info")
+    ).toBe(true);
+  });
+
+  it("walks WebP RIFF chunks (VP8X dimensions + XMP Made with Google AI)", async () => {
+    const enc = new TextEncoder();
+    const xmpText = enc.encode(
+      '<x:xmpmeta><rdf:Description iptcExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia" photoshop:Credit="Made with Google AI"/></x:xmpmeta>'
+    );
+    const xmpPad = xmpText.length & 1;
+
+    // VP8X (10 bytes): 4B flags + 3B (width-1=1023) + 3B (height-1=1535)
+    const vp8x = new Uint8Array(10);
+    vp8x[0] = 0x04; // XMP flag
+    const wMinus1 = 1023;
+    const hMinus1 = 1535;
+    vp8x[4] = wMinus1 & 0xff;
+    vp8x[5] = (wMinus1 >> 8) & 0xff;
+    vp8x[6] = (wMinus1 >> 16) & 0xff;
+    vp8x[7] = hMinus1 & 0xff;
+    vp8x[8] = (hMinus1 >> 8) & 0xff;
+    vp8x[9] = (hMinus1 >> 16) & 0xff;
+
+    const riffPayloadSize = 4 + (8 + vp8x.length) + (8 + xmpText.length + xmpPad);
+    const webp = new Uint8Array(8 + riffPayloadSize);
+    const v = new DataView(webp.buffer);
+    webp.set(enc.encode("RIFF"), 0);
+    v.setUint32(4, riffPayloadSize, true);
+    webp.set(enc.encode("WEBP"), 8);
+    // VP8X chunk
+    webp.set(enc.encode("VP8X"), 12);
+    v.setUint32(16, vp8x.length, true);
+    webp.set(vp8x, 20);
+    // XMP chunk
+    const xmpOff = 20 + vp8x.length;
+    webp.set(enc.encode("XMP "), xmpOff);
+    v.setUint32(xmpOff + 4, xmpText.length, true);
+    webp.set(xmpText, xmpOff + 8);
+
+    const report = await inspectImageMetadata(webp.buffer, "gemini-receipt.webp");
+    expect(report.binary.format).toBe("WEBP");
+    expect(report.binary.width).toBe(1024);
+    expect(report.binary.height).toBe(1536);
+    expect(report.aiProvenance?.origin).toBe("ai-generated");
+    expect(report.aiProvenance?.generator).toBe("Google Gemini / Imagen");
+    expect(report.hasSuspiciousSignal).toBe(true);
+  });
+
+  it("detects open-weights Stable Diffusion parameters and ComfyUI workflow PNG chunks", () => {
+    const png = buildMinimalPng(768, 1280);
+    const sdPng = injectPngTextChunk(
+      png,
+      "parameters",
+      "GCash receipt screenshot\nSteps: 28, Sampler: Euler a, CFG scale: 7, Seed: 42190231"
+    );
+    const sdRes = walkImageBinary(
+      sdPng.buffer.slice(sdPng.byteOffset, sdPng.byteOffset + sdPng.byteLength) as ArrayBuffer,
+      "sd.png"
+    );
+    expect(sdRes.aiProvenanceHits[0]?.generator).toContain("Stable Diffusion");
+
+    const comfyPng = injectPngTextChunk(
+      png,
+      "prompt",
+      '{"3":{"class_type":"KSampler","inputs":{"seed":999}}}'
+    );
+    const comfyRes = walkImageBinary(
+      comfyPng.buffer.slice(comfyPng.byteOffset, comfyPng.byteOffset + comfyPng.byteLength) as ArrayBuffer,
+      "comfy.png"
+    );
+    expect(comfyRes.aiProvenanceHits[0]?.generator).toBe("ComfyUI");
   });
 });

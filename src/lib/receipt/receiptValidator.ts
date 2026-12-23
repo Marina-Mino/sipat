@@ -345,27 +345,45 @@ export function auditReceiptText(
     }
   }
 
-  // 2. Reference Number Format Check (transaction-type aware for GCash)
+  // 2. Reference Number Format & Placeholder Check
   const { refNo, bbox: refBbox } = parseRefNumber(ocr.lines);
-  if (refNo && flavor === "gcash") {
+  if (refNo) {
     const compact = refNo.replace(/[\s-]/g, "");
-    const isSpecialGcashTx =
-      /\b(?:bank\s+transfer|send\s+to\s+bank|instapay|pesonet|pay\s+bills|biller|buy\s+load|qr\s*ph|pay\s+qr|merchant|remittance)\b/i.test(
-        ocr.text
-      );
-    // Express Send uses 10–13 digits; Bank Transfer / Pay Bills / QRPh may carry bank/biller prefixes
-    const isValidGcashRef = isSpecialGcashTx
-      ? /^[A-Z0-9]{6,24}$/i.test(compact) && /\d{4,}/.test(compact)
-      : /^\d{10,13}$/.test(compact);
+    const digitsOnly = compact.replace(/\D/g, "");
+    const isPlaceholder =
+      digitsOnly.length >= 8 &&
+      (/^(\d)\1{7,}$/.test(digitsOnly) ||
+        /^(\d{2})\1{3,}$/.test(digitsOnly) ||
+        "01234567890123456789".includes(digitsOnly.slice(0, 8)) ||
+        "98765432109876543210".includes(digitsOnly.slice(0, 8)));
 
-    if (!isValidGcashRef) {
+    if (isPlaceholder) {
       findings.push({
-        id: "receipt-ref-invalid",
+        id: "receipt-ref-placeholder",
         code: "INVALID_REF_FORMAT",
         severity: "medium",
-        detail: `Expected ${isSpecialGcashTx ? "6-24 char reference ID" : "10-13 digits"}, got "${refNo}" (${compact.length} chars)`,
+        detail: `Placeholder Ref No. detected ("${refNo}")`,
         box: refBbox ? normalizeBox(refBbox, imageWidth, imageHeight) : undefined,
       });
+    } else if (flavor === "gcash") {
+      const isSpecialGcashTx =
+        /\b(?:bank\s+transfer|send\s+to\s+bank|instapay|pesonet|pay\s+bills|biller|buy\s+load|qr\s*ph|pay\s+qr|merchant|remittance)\b/i.test(
+          ocr.text
+        );
+      // Express Send uses 10–13 digits; Bank Transfer / Pay Bills / QRPh may carry bank/biller prefixes
+      const isValidGcashRef = isSpecialGcashTx
+        ? /^[A-Z0-9]{6,24}$/i.test(compact) && /\d{4,}/.test(compact)
+        : /^\d{10,13}$/.test(compact);
+
+      if (!isValidGcashRef) {
+        findings.push({
+          id: "receipt-ref-invalid",
+          code: "INVALID_REF_FORMAT",
+          severity: "medium",
+          detail: `Expected ${isSpecialGcashTx ? "6-24 char reference ID" : "10-13 digits"}, got "${refNo}" (${compact.length} chars)`,
+          box: refBbox ? normalizeBox(refBbox, imageWidth, imageHeight) : undefined,
+        });
+      }
     }
   }
 

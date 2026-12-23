@@ -8,7 +8,11 @@ import {
   ChevronRight,
   Loader2,
 } from "lucide-react";
-import type { HotspotPin, LensId } from "@/lib/forensics/types";
+import type {
+  HotspotPin,
+  LensId,
+  SyntheticUiReport,
+} from "@/lib/forensics/types";
 import type { MetadataReport } from "@/lib/metadata";
 import type {
   BaselineAuditResult,
@@ -21,6 +25,7 @@ interface EvidenceDrawerProps {
   locale: Locale;
   fileName: string;
   hotspots: HotspotPin[];
+  syntheticUi: SyntheticUiReport | null;
   metadata: MetadataReport | null;
   receipt: ReceiptAuditResult | null;
   baseline: BaselineAuditResult | null;
@@ -71,6 +76,7 @@ export function EvidenceDrawer({
   locale,
   fileName,
   hotspots,
+  syntheticUi,
   metadata,
   receipt,
   baseline,
@@ -90,6 +96,11 @@ export function EvidenceDrawer({
         ? t.verdict.strong(signalCount)
         : t.verdict.suspicious(signalCount);
 
+  const hasSyntheticUiAlert = Boolean(syntheticUi?.flagged);
+  const hasPixelAlert = hotspots.length > 0 || hasSyntheticUiAlert;
+  const aiProv = metadata?.aiProvenance ?? null;
+  const isAiFlagged =
+    aiProv?.origin === "ai-generated" || aiProv?.origin === "ai-edited";
   const hasMetadataAlert = Boolean(metadata?.hasSuspiciousSignal);
   const hasMathMismatch = Boolean(
     receipt?.findings.some((f) => f.code === "AMOUNT_TOTAL_MISMATCH")
@@ -176,26 +187,27 @@ export function EvidenceDrawer({
           <div className="flex items-center justify-between gap-2">
             <FeatureHeading
               title={t.sections.hotspots}
-              accent={hotspots.length > 0 ? "alert" : "clean"}
+              accent={hasPixelAlert ? "alert" : "clean"}
             />
             <span
               className="text-[12.5px] font-semibold tabular-nums"
               style={{
-                color:
-                  hotspots.length > 0
-                    ? "var(--signal-alert)"
-                    : "var(--signal-clean)",
+                color: hasPixelAlert
+                  ? "var(--signal-alert)"
+                  : "var(--signal-clean)",
               }}
             >
               {hotspots.length > 0
                 ? t.hotspotsFound(hotspots.length)
-                : locale === "fil"
-                  ? "Malinis"
-                  : "Clean"}
+                : hasSyntheticUiAlert
+                  ? "Synthetic grain"
+                  : locale === "fil"
+                    ? "Malinis"
+                    : "Clean"}
             </span>
           </div>
 
-          {hotspots.length > 0 ? (
+          {hasPixelAlert ? (
             <div className="mt-1.5 space-y-0.5 pl-[11px]">
               {hotspots.map((pin, i) => (
                 <button
@@ -223,6 +235,20 @@ export function EvidenceDrawer({
                   </span>
                 </button>
               ))}
+              {hasSyntheticUiAlert && syntheticUi && (
+                <button
+                  type="button"
+                  onClick={() => onFocusCoordinate(0.5, 0.45, "noise")}
+                  className="w-full flex items-center justify-between gap-2 py-1 px-2 -mx-2 rounded-lg text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="text-[13px] font-medium text-[var(--text-primary)] leading-snug">
+                    {t.syntheticUiFlag(Math.round(syntheticUi.noisyBlockRatio * 100))}
+                  </span>
+                  <span className="text-[11.5px] font-medium tabular-nums text-[var(--text-secondary)] shrink-0">
+                    grain {syntheticUi.meanHighPass.toFixed(1)}
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             <p className="mt-1.5 pl-[11px] text-[13px] text-[var(--text-secondary)]">
@@ -252,16 +278,35 @@ export function EvidenceDrawer({
                   : "var(--signal-clean)",
               }}
             >
-              {hasMetadataAlert
-                ? (metadata?.binary.editorHits[0]?.editor ?? "Flagged")
-                : locale === "fil"
-                  ? "Malinis"
-                  : "Clean"}
+              {isAiFlagged
+                ? aiProv?.origin === "ai-edited"
+                  ? locale === "fil"
+                    ? "AI edit"
+                    : "AI edited"
+                  : locale === "fil"
+                    ? "Gawang AI"
+                    : "AI generated"
+                : hasMetadataAlert
+                  ? (metadata?.binary.editorHits[0]?.editor ?? "Flagged")
+                  : locale === "fil"
+                    ? "Malinis"
+                    : "Clean"}
             </span>
           </div>
 
           {metadata ? (
             <div className="mt-1.5 pl-[11px] space-y-1.5">
+              {isAiFlagged && aiProv && (
+                <p
+                  className="text-[13px] font-semibold leading-snug"
+                  style={{ color: "var(--signal-alert)" }}
+                >
+                  {aiProv.origin === "ai-edited"
+                    ? t.metadataAiEdited(aiProv.generator, aiProv.source)
+                    : t.metadataAiGenerated(aiProv.generator, aiProv.source)}
+                </p>
+              )}
+
               {metadata.binary.editorHits.length > 0 ? (
                 metadata.binary.editorHits.map((hit, idx) => (
                   <p
@@ -271,11 +316,11 @@ export function EvidenceDrawer({
                     {t.metadataEditorHit(hit.editor, hit.source)}
                   </p>
                 ))
-              ) : (
+              ) : !isAiFlagged ? (
                 <p className="text-[13px] text-[var(--text-secondary)]">
                   {t.metadataClean}
                 </p>
-              )}
+              ) : null}
 
               {metadata.findings
                 .filter(

@@ -5,6 +5,7 @@ import { computeElaScalar } from "../forensics/ela";
 import { detectHotspots } from "../forensics/hotspots";
 import { computeNoiseScalar } from "../forensics/noise";
 import { renderScalarToRgba } from "../forensics/palette";
+import { analyzeSyntheticUiSurface } from "../forensics/syntheticUi";
 
 function makeSolidRgba(
   width: number,
@@ -213,6 +214,71 @@ describe("pixel forensics engine", () => {
       }
     }
     expect(detectHotspots(speck, W, H, "ela")).toEqual([]);
+  });
+
+  it("Synthetic UI Surface auditor stays clean on real flat receipts and camera EXIF photos, but catches pervasive VAE micro-grain", () => {
+    const W = 240;
+    const H = 320;
+
+    // 1. Clean native OS two-tone receipt (#FFFFFF top + #F8FAFC bottom) -> NOT flagged
+    const cleanReceipt = makeSolidRgba(W, H, 255, 255, 255);
+    paintRect(cleanReceipt, W, 0, 180, W, 140, 248, 250, 252);
+    const cleanRes = analyzeSyntheticUiSurface(cleanReceipt, W, H);
+    expect(cleanRes.checked).toBe(true);
+    expect(cleanRes.flagged).toBe(false);
+
+    // 2. Synthetic neural VAE-decoded receipt (subtle +/-3 per-channel RGB speckle on white card) -> FLAGGED
+    const vaeReceipt = new Uint8ClampedArray(cleanReceipt);
+    for (let i = 0; i < W * H; i++) {
+      const p = i * 4;
+      const h1 = ((i * 2654435761) >>> 24) % 7;
+      const h2 = (((i + 17) * 2246822519) >>> 24) % 7;
+      const h3 = (((i + 53) * 3266489917) >>> 24) % 7;
+      vaeReceipt[p] = Math.min(255, Math.max(244, 251 + h1 - 3));
+      vaeReceipt[p + 1] = Math.min(255, Math.max(244, 251 + h2 - 3));
+      vaeReceipt[p + 2] = Math.min(255, Math.max(244, 251 + h3 - 3));
+    }
+    const vaeRes = analyzeSyntheticUiSurface(vaeReceipt, W, H);
+    expect(vaeRes.checked).toBe(true);
+    expect(vaeRes.flagged).toBe(true);
+    expect(vaeRes.noisyBlockRatio).toBeGreaterThan(0.6);
+
+    // 3. JPEG 4:2:0 chroma-averaged AI receipt (pure luminance VAE micro-grain, near-zero chroma jitter) -> STILL FLAGGED
+    const jpeg420Ai = new Uint8ClampedArray(cleanReceipt);
+    for (let i = 0; i < W * H; i++) {
+      const p = i * 4;
+      const lum = 251 + ((((i * 2654435761) >>> 24) % 5) - 2);
+      jpeg420Ai[p] = lum;
+      jpeg420Ai[p + 1] = lum;
+      jpeg420Ai[p + 2] = lum;
+    }
+    const jpeg420Res = analyzeSyntheticUiSurface(jpeg420Ai, W, H);
+    expect(jpeg420Res.checked).toBe(true);
+    expect(jpeg420Res.flagged).toBe(true);
+    expect(jpeg420Res.meanHighPass).toBeGreaterThanOrEqual(0.65);
+
+    // 4. Same noisy pixels with physical camera EXIF present (real photo of paper receipt) -> skipped / NOT flagged
+    const cameraRes = analyzeSyntheticUiSurface(vaeReceipt, W, H, {
+      hasCameraExif: true,
+    });
+    expect(cameraRes.flagged).toBe(false);
+
+    // 5. EXIF-stripped camera photo with vertical optical lighting falloff (253 at top -> 235 at bottom) -> skipped / NOT flagged
+    const litPhoto = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      const shade = Math.round(254 - (y / H) * 20);
+      for (let x = 0; x < W; x++) {
+        const p = (y * W + x) * 4;
+        const jitter = ((((y * W + x) * 2654435761) >>> 24) % 3) - 1;
+        const v = Math.max(234, Math.min(255, shade + jitter));
+        litPhoto[p] = v;
+        litPhoto[p + 1] = v;
+        litPhoto[p + 2] = v;
+        litPhoto[p + 3] = 255;
+      }
+    }
+    // Verify high-gradient optical photo is never misclassified as synthetic UI
+    expect(analyzeSyntheticUiSurface(litPhoto, W, H).flagged).toBe(false);
   });
 
   it("renderScalarToRgba scales output pixels with gain", () => {

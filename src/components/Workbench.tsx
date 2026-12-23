@@ -12,6 +12,7 @@ import type {
   ForensicsWorkerResponse,
   HotspotPin,
   LensId,
+  SyntheticUiReport,
   ViewMode,
 } from "@/lib/forensics/types";
 import { MESSAGES, type Locale } from "@/lib/i18n/messages";
@@ -122,6 +123,7 @@ export function Workbench() {
     Partial<Record<LensId, HTMLCanvasElement>>
   >({});
   const [hotspots, setHotspots] = useState<HotspotPin[]>([]);
+  const [syntheticUi, setSyntheticUi] = useState<SyntheticUiReport | null>(null);
   const [metadata, setMetadata] = useState<MetadataReport | null>(null);
   const [receipt, setReceipt] = useState<ReceiptAuditResult | null>(null);
   const [baseline, setBaseline] = useState<BaselineAuditResult | null>(null);
@@ -182,6 +184,7 @@ export function Workbench() {
           chroma: rgbaBufferToCanvas(maps.chroma, width, height),
         });
         setHotspots(msg.hotspots);
+        setSyntheticUi(msg.syntheticUi);
         setIsAnalyzingPixels(false);
 
         if (msg.hotspots.length > 0) {
@@ -223,9 +226,10 @@ export function Workbench() {
       setReceipt(null);
       setBaseline(null);
       setHotspots([]);
+      setSyntheticUi(null);
       setActivePinId(null);
 
-      // Lane 1 (~5ms): Binary & Metadata Walker + exifr
+      // Lane 1 (~5ms): Binary & Metadata Walker + exifr + C2PA/JUMBF
       const metaPromise = inspectImageMetadata(buffer, name).then((report) => {
         if (seq !== analysisSeqRef.current) return report;
         setMetadata(report);
@@ -235,6 +239,11 @@ export function Workbench() {
           report.binary.jpegEstimatedQuality <= 76;
         if (preferredLens) {
           setActiveLens(preferredLens);
+        } else if (
+          report.aiProvenance?.origin === "ai-generated" ||
+          report.aiProvenance?.origin === "ai-edited"
+        ) {
+          setActiveLens("noise");
         } else if (report.binary.format !== "JPEG" || isLowQualityChatJpeg) {
           setActiveLens("coverup");
         } else {
@@ -288,6 +297,7 @@ export function Workbench() {
           gain: gainRef.current,
           isNonJpeg: metaReport.binary.format !== "JPEG",
           jpegEstimatedQuality: metaReport.binary.jpegEstimatedQuality,
+          hasCameraExif: Boolean(metaReport.exif.make || metaReport.exif.model),
           origRgba: origCopy.buffer as ArrayBuffer,
           recompRgba: recompCopy.buffer as ArrayBuffer,
         };
@@ -331,7 +341,11 @@ export function Workbench() {
         sample.buffer,
         sample.fileName,
         sample.mimeType,
-        id === "tampered-gcash" ? "coverup" : "ela"
+        id === "tampered-gcash"
+          ? "coverup"
+          : id === "ai-gcash"
+            ? "noise"
+            : "ela"
       );
     },
     [inspectBuffer]
@@ -373,7 +387,11 @@ export function Workbench() {
           forged.buffer,
           forged.fileName,
           forged.mimeType,
-          opts.style === "png-coverup" ? "coverup" : "ela"
+          opts.style === "png-coverup"
+            ? "coverup"
+            : opts.style === "ai-synthetic"
+              ? "noise"
+              : "ela"
         );
       } finally {
         setIsForging(false);
@@ -512,7 +530,26 @@ export function Workbench() {
       });
     }
 
+    if (syntheticUi?.flagged) {
+      items.push({
+        severity: "medium",
+        text: t.syntheticUiFlag(Math.round(syntheticUi.noisyBlockRatio * 100)),
+      });
+    }
+
     if (metadata) {
+      const ai = metadata.aiProvenance;
+      if (ai?.origin === "ai-generated") {
+        items.push({
+          severity: "high",
+          text: t.metadataAiGenerated(ai.generator, ai.source),
+        });
+      } else if (ai?.origin === "ai-edited") {
+        items.push({
+          severity: "high",
+          text: t.metadataAiEdited(ai.generator, ai.source),
+        });
+      }
       for (const hit of metadata.binary.editorHits) {
         items.push({
           severity: "high",
@@ -592,7 +629,7 @@ export function Workbench() {
       signalCount: items.length,
       stagePins: mergedPins,
     };
-  }, [hotspots, metadata, receipt, baseline, locale]);
+  }, [hotspots, syntheticUi, metadata, receipt, baseline, locale]);
 
   const activeForensicCanvas = forensicMaps[activeLens] ?? null;
 
@@ -639,6 +676,7 @@ export function Workbench() {
       verdictTitle,
       verdictLevel,
       hotspots,
+      syntheticUi,
       metadata,
       receipt,
       baseline,
@@ -653,6 +691,7 @@ export function Workbench() {
     verdictLevel,
     signalCount,
     hotspots,
+    syntheticUi,
     metadata,
     receipt,
     baseline,
@@ -729,6 +768,7 @@ export function Workbench() {
           locale={locale}
           fileName={fileName}
           hotspots={hotspots}
+          syntheticUi={syntheticUi}
           metadata={metadata}
           receipt={receipt}
           baseline={baseline}

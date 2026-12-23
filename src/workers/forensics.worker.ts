@@ -6,6 +6,7 @@ import { computeElaScalar } from "../lib/forensics/ela";
 import { detectHotspots, mergeMultiLensHotspots } from "../lib/forensics/hotspots";
 import { computeNoiseScalar } from "../lib/forensics/noise";
 import { renderScalarToRgba } from "../lib/forensics/palette";
+import { analyzeSyntheticUiSurface } from "../lib/forensics/syntheticUi";
 import type {
   ForensicsWorkerRequest,
   ForensicsWorkerResponse,
@@ -24,12 +25,22 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
       const start = performance.now();
       const orig = new Uint8ClampedArray(msg.origRgba);
       const recomp = new Uint8ClampedArray(msg.recompRgba);
-      const { width, height, gain, isNonJpeg, jpegEstimatedQuality } = msg;
+      const {
+        width,
+        height,
+        gain,
+        isNonJpeg,
+        jpegEstimatedQuality,
+        hasCameraExif,
+      } = msg;
 
       const elaScalar = computeElaScalar(orig, recomp, width, height);
       const coverupScalar = computeCoverUpScalar(orig, width, height);
       const noiseScalar = computeNoiseScalar(orig, width, height);
       const chromaScalar = computeChromaEdgeScalar(orig, width, height);
+      const syntheticUi = analyzeSyntheticUiSurface(orig, width, height, {
+        hasCameraExif,
+      });
 
       cachedScalars = {
         ela: elaScalar,
@@ -79,6 +90,7 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
           chroma: chromaRgba.buffer as ArrayBuffer,
         },
         hotspots,
+        syntheticUi,
         elaMeanEnergy: Number(elaMeanEnergy.toFixed(2)),
         elapsedMs: Math.round(performance.now() - start),
       };

@@ -6,6 +6,7 @@ export interface Messages {
   demoSamplesTitle: string;
   demoTampered: string;
   demoAuthentic: string;
+  demoAiFake: string;
   demoViral: string;
   upload: string;
   forge: string;
@@ -37,9 +38,12 @@ export interface Messages {
   };
   hotspotsEmpty: string;
   hotspotsFound: (count: number) => string;
+  syntheticUiFlag: (pct: number) => string;
   pngElaNote: string;
   metadataClean: string;
   metadataEditorHit: (editor: string, source: string) => string;
+  metadataAiGenerated: (generator: string, source: string) => string;
+  metadataAiEdited: (generator: string, source: string) => string;
   metadataChunksToggle: (count: number) => string;
   receiptNotDetected: string;
   receiptClean: string;
@@ -56,6 +60,7 @@ export interface Messages {
     style: string;
     styleJpeg: string;
     stylePng: string;
+    styleAi: string;
     submit: string;
     cancel: string;
   };
@@ -67,6 +72,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     demoSamplesTitle: "Samples",
     demoTampered: "Tampered",
     demoAuthentic: "Authentic",
+    demoAiFake: "AI fake",
     demoViral: "Viral card",
     upload: "Upload",
     forge: "Forge",
@@ -108,7 +114,7 @@ export const MESSAGES: Record<Locale, Messages> = {
           ? "1 manipulation signal found"
           : `${n} manipulation signals found`,
       honestFootnote:
-        "DevTools or HTML clones can appear pixel-clean. Always verify funds inside your wallet app.",
+        "Stripped AI screenshots or HTML clones can appear clean. Always verify funds inside your wallet app.",
       badgeClean: "Verified clean",
       badgeAlert: "Signals detected",
     },
@@ -121,9 +127,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     hotspotsEmpty: "Uniform energy across 16×16 grid",
     hotspotsFound: (n) =>
       n === 1 ? "1 localized outlier zone" : `${n} localized outlier zones`,
+    syntheticUiFlag: (pct) =>
+      `Synthetic UI surface grain across ${pct}% of flat blocks`,
     pngElaNote: "Lossless PNG — ELA limited; inspect Cover-Up X-Ray & chunks.",
-    metadataClean: "No editor tags in headers or chunks",
+    metadataClean: "No editor or AI provenance tags in headers",
     metadataEditorHit: (editor, source) => `${editor} detected in ${source}`,
+    metadataAiGenerated: (generator, source) =>
+      `AI-generated (${generator}) in ${source}`,
+    metadataAiEdited: (generator, source) =>
+      `AI-edited (${generator}) in ${source}`,
     metadataChunksToggle: (n) => `Inspect ${n} binary segments`,
     receiptNotDetected: "No PH e-wallet receipt layout detected",
     receiptClean: "Amount, fee, total, and ref format match",
@@ -142,6 +154,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       style: "Tamper method",
       styleJpeg: "JPEG Splice (ELA + Canva tag)",
       stylePng: "PNG Paint-Over (Cover-Up + Photopea tag)",
+      styleAi: "AI Generated (C2PA APP11 + neural VAE grain)",
       submit: "Forge & inspect",
       cancel: "Cancel",
     },
@@ -151,6 +164,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     demoSamplesTitle: "Mga Sample",
     demoTampered: "Edited",
     demoAuthentic: "Totoo",
+    demoAiFake: "Gawang AI",
     demoViral: "Viral card",
     upload: "Mag-upload",
     forge: "Mag-forge",
@@ -194,7 +208,7 @@ export const MESSAGES: Record<Locale, Messages> = {
           ? "1 matibay na senyales ng edit"
           : `${n} matibay na senyales ng edit`,
       honestFootnote:
-        "Puwedeng malinis sa pixel ang HTML clone. Laging i-check ang balance sa mismong app.",
+        "Puwedeng malinis tingnan ang stripped AI o HTML clone. Laging i-check ang balance sa mismong app.",
       badgeClean: "Walang edit",
       badgeAlert: "May senyales",
     },
@@ -207,9 +221,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     hotspotsEmpty: "Pantay ang pixels sa buong 16×16 grid",
     hotspotsFound: (n) =>
       n === 1 ? "1 kahina-hinalang bahagi" : `${n} kahina-hinalang bahagi`,
+    syntheticUiFlag: (pct) =>
+      `Synthetic AI surface grain sa ${pct}% ng flat na background`,
     pngElaNote: "PNG file ito — mas malinaw sa Cover-Up X-Ray at chunks.",
-    metadataClean: "Walang bakas ng editor sa file header",
+    metadataClean: "Walang bakas ng editor o AI sa file header",
     metadataEditorHit: (editor, source) => `May bakas ng ${editor} sa ${source}`,
+    metadataAiGenerated: (generator, source) =>
+      `Gawa ng AI (${generator}) sa ${source}`,
+    metadataAiEdited: (generator, source) =>
+      `In-edit gamit ang AI (${generator}) sa ${source}`,
     metadataChunksToggle: (n) => `Silipin ang ${n} binary segments`,
     receiptNotDetected: "Hindi e-wallet receipt ang larawang ito",
     receiptClean: "Tugma ang Amount, fee, Total, at Ref No.",
@@ -229,6 +249,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       style: "Paraan ng edit",
       styleJpeg: "JPEG Splice (ELA + Canva tag)",
       stylePng: "PNG Paint-Over (Cover-Up + Photopea tag)",
+      styleAi: "Gawa ng AI (C2PA APP11 + neural VAE grain)",
       submit: "Gawin at suriin",
       cancel: "Kanselahin",
     },

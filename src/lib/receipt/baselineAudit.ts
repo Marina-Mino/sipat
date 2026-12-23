@@ -112,7 +112,7 @@ export function measureInkGlyphDrift(
 
   // Exclude punctuation (commas, periods, masked dots) and ignore a leading currency symbol (₱ / P)
   const maxHeight = Math.max(...rawGlyphs.map((g) => g.height));
-  let fullGlyphs = rawGlyphs.filter((g) => g.height >= maxHeight * 0.72);
+  let fullGlyphs = rawGlyphs.filter((g) => g.height >= maxHeight * 0.65);
   if (/^[₱P£¥€FEBR]/i.test(tokenText.trim()) && fullGlyphs.length >= 5) {
     fullGlyphs = fullGlyphs.slice(1);
   }
@@ -136,7 +136,46 @@ export function measureInkGlyphDrift(
     );
   });
 
-  if (shifted.length === 0) return null;
+  if (shifted.length === 0) {
+    // Secondary AI typography check: detect unnatural per-digit height warping
+    // across a uniform numeric string (e.g. AI-hallucinated 13-digit Ref No.).
+    // Excludes trailing 2 decimal cents so styled smaller ".00" never false-positives.
+    const bodyGlyphs = /\.\d{2}$/.test(tokenText.trim())
+      ? fullGlyphs.slice(0, -2)
+      : fullGlyphs;
+    if (bodyGlyphs.length >= 5) {
+      const bodyMedH = median(bodyGlyphs.map((g) => g.height));
+      const minH = Math.min(...bodyGlyphs.map((g) => g.height));
+      const maxH = Math.max(...bodyGlyphs.map((g) => g.height));
+      const spreadH = maxH - minH;
+      if (spreadH >= Math.max(4, bodyMedH * 0.22)) {
+        let outlier = bodyGlyphs[0];
+        let worstDelta = Math.abs(outlier.height - bodyMedH);
+        for (const g of bodyGlyphs) {
+          const d = Math.abs(g.height - bodyMedH);
+          if (d > worstDelta) {
+            worstDelta = d;
+            outlier = g;
+          }
+        }
+        const x = Math.max(0, outlier.x0 / imageWidth);
+        const y = Math.max(0, outlier.y0 / imageHeight);
+        const w = Math.max(0.03, (outlier.x1 - outlier.x0 + 1) / imageWidth);
+        const h = Math.max(0.02, (outlier.y1 - outlier.y0 + 1) / imageHeight);
+        return {
+          id: `baseline-warp-${Math.round(outlier.x0)}-${Math.round(outlier.y0)}`,
+          tokenText: tokenText.trim(),
+          driftPx: Number((outlier.height - bodyMedH).toFixed(1)),
+          severity: "medium",
+          method: "ink-projection",
+          box: { x, y, w, h },
+          cx: x + w / 2,
+          cy: y + h / 2,
+        };
+      }
+    }
+    return null;
+  }
 
   let worst = shifted[0];
   let worstAbs = Math.abs(worst.y1 - medBottom);

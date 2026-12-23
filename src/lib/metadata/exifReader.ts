@@ -5,6 +5,10 @@ export interface ParsedExifSummary {
   creatorTool: string | null;
   make: string | null;
   model: string | null;
+  digitalSourceType: string | null;
+  credit: string | null;
+  userComment: string | null;
+  imageDescription: string | null;
   createDate: string | null;
   modifyDate: string | null;
   hasDateDiscrepancy: boolean;
@@ -20,6 +24,40 @@ function asIsoOrString(val: unknown): string | null {
   }
   return null;
 }
+
+function decodeExifTextField(val: unknown): string | null {
+  if (typeof val === "string") {
+    const cleaned = val.replace(/\0+/g, " ").trim();
+    return cleaned.length > 0 ? cleaned.slice(0, 4096) : null;
+  }
+  if (val instanceof Uint8Array && val.byteLength > 0) {
+    try {
+      const cleaned = new TextDecoder("utf-8", { fatal: false })
+        .decode(val.subarray(0, 4096))
+        .replace(/\0+/g, " ")
+        .trim();
+      return cleaned.length > 0 ? cleaned : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+const EMPTY_EXIF: ParsedExifSummary = {
+  software: null,
+  creatorTool: null,
+  make: null,
+  model: null,
+  digitalSourceType: null,
+  credit: null,
+  userComment: null,
+  imageDescription: null,
+  createDate: null,
+  modifyDate: null,
+  hasDateDiscrepancy: false,
+  rawTags: {},
+};
 
 /**
  * Structured EXIF / XMP / ICC / IPTC parser powered by exifr (Context7 verified:
@@ -39,24 +77,21 @@ export async function parseExifMetadata(
     })) as Record<string, unknown> | undefined;
 
     if (!parsed || typeof parsed !== "object") {
-      return {
-        software: null,
-        creatorTool: null,
-        make: null,
-        model: null,
-        createDate: null,
-        modifyDate: null,
-        hasDateDiscrepancy: false,
-        rawTags: {},
-      };
+      return { ...EMPTY_EXIF, rawTags: {} };
     }
 
-    const software =
-      typeof parsed.Software === "string" ? parsed.Software.trim() : null;
-    const creatorTool =
-      typeof parsed.CreatorTool === "string" ? parsed.CreatorTool.trim() : null;
-    const make = typeof parsed.Make === "string" ? parsed.Make.trim() : null;
-    const model = typeof parsed.Model === "string" ? parsed.Model.trim() : null;
+    const software = decodeExifTextField(parsed.Software);
+    const creatorTool = decodeExifTextField(parsed.CreatorTool);
+    const make = decodeExifTextField(parsed.Make);
+    const model = decodeExifTextField(parsed.Model);
+    const digitalSourceType = decodeExifTextField(
+      parsed.DigitalSourceType ?? parsed.digitalSourceType
+    );
+    const credit = decodeExifTextField(parsed.Credit);
+    const userComment = decodeExifTextField(parsed.UserComment);
+    const imageDescription = decodeExifTextField(
+      parsed.ImageDescription ?? parsed.Description
+    );
 
     const createRaw = parsed.DateTimeOriginal ?? parsed.CreateDate;
     const modifyRaw = parsed.ModifyDate;
@@ -84,21 +119,16 @@ export async function parseExifMetadata(
       creatorTool,
       make,
       model,
+      digitalSourceType,
+      credit,
+      userComment,
+      imageDescription,
       createDate,
       modifyDate,
       hasDateDiscrepancy,
       rawTags,
     };
   } catch {
-    return {
-      software: null,
-      creatorTool: null,
-      make: null,
-      model: null,
-      createDate: null,
-      modifyDate: null,
-      hasDateDiscrepancy: false,
-      rawTags: {},
-    };
+    return { ...EMPTY_EXIF, rawTags: {} };
   }
 }

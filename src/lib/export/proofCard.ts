@@ -1,4 +1,8 @@
-import type { HotspotPin, LensId } from "../forensics/types";
+import type {
+  HotspotPin,
+  LensId,
+  SyntheticUiReport,
+} from "../forensics/types";
 import { MESSAGES, type Locale } from "../i18n/messages";
 import type { MetadataReport } from "../metadata";
 import type { BaselineAuditResult, ReceiptAuditResult } from "../receipt/types";
@@ -12,6 +16,7 @@ export interface ProofCardInput {
   verdictTitle: string;
   verdictLevel: "clean" | "suspicious" | "strong";
   hotspots: HotspotPin[];
+  syntheticUi?: SyntheticUiReport | null;
   metadata: MetadataReport | null;
   receipt: ReceiptAuditResult | null;
   baseline: BaselineAuditResult | null;
@@ -649,8 +654,10 @@ export function renderProofCardCanvas(
     curY += 28;
   };
 
-  // Section 1: Pixel Hotspots
+  // Section 1: Pixel Hotspots & Synthetic Surface
   const hasHotspots = input.hotspots.length > 0;
+  const hasSyntheticUi = Boolean(input.syntheticUi?.flagged);
+  const hasPixelAlert = hasHotspots || hasSyntheticUi;
   drawFeatureHeader(
     ctx,
     rx,
@@ -659,15 +666,17 @@ export function renderProofCardCanvas(
     t.sections.hotspots,
     hasHotspots
       ? t.hotspotsFound(input.hotspots.length)
-      : input.locale === "fil"
-        ? "Malinis"
-        : "Clean",
-    hasHotspots ? pal.alertColor : pal.cleanColor,
+      : hasSyntheticUi
+        ? "Synthetic grain"
+        : input.locale === "fil"
+          ? "Malinis"
+          : "Clean",
+    hasPixelAlert ? pal.alertColor : pal.cleanColor,
     pal
   );
   curY += 28;
 
-  if (hasHotspots) {
+  if (hasPixelAlert) {
     for (let i = 0; i < Math.min(3, input.hotspots.length); i++) {
       const pin = input.hotspots[i];
       const pinColor = pin.severity === "high" ? pal.alertColor : pal.radarGreen;
@@ -692,6 +701,17 @@ export function renderProofCardCanvas(
       ctx.fillText(`z = ${pin.zScore.toFixed(1)}`, rx + rw, curY);
       curY += 26;
     }
+    if (hasSyntheticUi && input.syntheticUi) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = pal.textPrimary;
+      ctx.font = '500 14px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(
+        t.syntheticUiFlag(Math.round(input.syntheticUi.noisyBlockRatio * 100)),
+        rx + 13,
+        curY
+      );
+      curY += 24;
+    }
     curY += 6;
   } else {
     ctx.textAlign = "left";
@@ -704,6 +724,9 @@ export function renderProofCardCanvas(
   drawDivider();
 
   // Section 2: Binary & Metadata
+  const aiProv = input.metadata?.aiProvenance ?? null;
+  const isAiFlagged =
+    aiProv?.origin === "ai-generated" || aiProv?.origin === "ai-edited";
   const hasMetaAlert = Boolean(input.metadata?.hasSuspiciousSignal);
   drawFeatureHeader(
     ctx,
@@ -711,18 +734,37 @@ export function renderProofCardCanvas(
     curY,
     rw,
     t.sections.metadata,
-    hasMetaAlert
-      ? (input.metadata?.binary.editorHits[0]?.editor ?? "Flagged")
-      : input.locale === "fil"
-        ? "Malinis"
-        : "Clean",
+    isAiFlagged
+      ? aiProv?.origin === "ai-edited"
+        ? input.locale === "fil"
+          ? "AI edit"
+          : "AI edited"
+        : input.locale === "fil"
+          ? "Gawang AI"
+          : "AI generated"
+      : hasMetaAlert
+        ? (input.metadata?.binary.editorHits[0]?.editor ?? "Flagged")
+        : input.locale === "fil"
+          ? "Malinis"
+          : "Clean",
     hasMetaAlert ? pal.alertColor : pal.cleanColor,
     pal
   );
   curY += 26;
 
   ctx.textAlign = "left";
-  if (input.metadata && input.metadata.binary.editorHits.length > 0) {
+  if (isAiFlagged && aiProv) {
+    ctx.fillStyle = pal.alertColor;
+    ctx.font = '600 14px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(
+      aiProv.origin === "ai-edited"
+        ? t.metadataAiEdited(aiProv.generator, aiProv.source)
+        : t.metadataAiGenerated(aiProv.generator, aiProv.source),
+      rx + 13,
+      curY
+    );
+    curY += 23;
+  } else if (input.metadata && input.metadata.binary.editorHits.length > 0) {
     const hit = input.metadata.binary.editorHits[0];
     ctx.fillStyle = pal.textPrimary;
     ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';

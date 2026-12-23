@@ -1,6 +1,10 @@
-import { injectJpegComment, injectPngTextChunk } from "./binaryInject";
+import {
+  injectJpegC2paApp11,
+  injectJpegComment,
+  injectPngTextChunk,
+} from "./binaryInject";
 
-export type ForgeStyle = "jpeg-splice" | "png-coverup";
+export type ForgeStyle = "jpeg-splice" | "png-coverup" | "ai-synthetic";
 
 export interface ForgeReceiptOptions {
   forgedAmount: number;
@@ -277,6 +281,63 @@ export async function forgeTamperedReceipt(
   const refNo = options.refNo ?? "4018 729 551042";
   const dateLabel = options.dateLabel ?? "Dec 14, 2026 2:18 PM";
 
+  if (options.style === "ai-synthetic") {
+    // Full single-pass AI-generated receipt: perfect math (Amount === Total),
+    // zero cover-up boxes, zero multi-pass ELA, but subtle neural VAE micro-chroma
+    // grain across the flat white card + spec-compliant JPEG APP11 C2PA manifest.
+    const aiCanvas = document.createElement("canvas");
+    aiCanvas.width = width;
+    aiCanvas.height = height;
+    const aiCtx = aiCanvas.getContext("2d", { willReadFrequently: true })!;
+    drawBaseReceipt(aiCtx, width, height, {
+      amount: options.forgedAmount,
+      total: options.forgedAmount,
+      recipient,
+      refNo,
+      dateLabel,
+    });
+
+    // Inject subtle, visually invisible neural VAE latent-upsampling grain
+    // (2x2 correlated micro-chroma blotch + 1x1 luminance jitter that survives JPEG 4:2:0)
+    const imgData = aiCtx.getImageData(0, 0, width, height);
+    const data = imgData.data;
+    for (let y = 0; y < height; y++) {
+      const cy = y >> 1;
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const p = i * 4;
+        if (data[p] >= 244 && data[p + 1] >= 244 && data[p + 2] >= 244) {
+          const cell = cy * ((width >> 1) + 1) + (x >> 1);
+          const lumJitter = (((i * 2654435761) >>> 24) % 5) - 2; // -2..+2
+          const cR = (((cell * 2246822519) >>> 24) % 5) - 2; // 2x2 chroma R
+          const cG = ((((cell + 19) * 3266489917) >>> 24) % 5) - 2; // 2x2 chroma G
+          const cB = ((((cell + 53) * 668265263) >>> 24) % 5) - 2; // 2x2 chroma B
+          const base = 251 + lumJitter;
+          data[p] = Math.max(243, Math.min(255, base + cR));
+          data[p + 1] = Math.max(243, Math.min(255, base + cG));
+          data[p + 2] = Math.max(243, Math.min(255, base + cB));
+        }
+      }
+    }
+    aiCtx.putImageData(imgData, 0, 0);
+
+    const rawAiJpeg = await canvasToBytes(aiCanvas, "image/jpeg", 0.95);
+    const taggedAiJpeg = injectJpegC2paApp11(rawAiJpeg, {
+      generator: "OpenAI / ChatGPT GPT-Image",
+      digitalSourceType: "trainedAlgorithmicMedia",
+      action: "c2pa.created",
+    });
+    return {
+      id: `forged-ai-${options.forgedAmount}`,
+      fileName: `gcash-ai-${Math.round(options.forgedAmount)}.jpg`,
+      mimeType: "image/jpeg",
+      buffer: taggedAiJpeg.buffer.slice(
+        taggedAiJpeg.byteOffset,
+        taggedAiJpeg.byteOffset + taggedAiJpeg.byteLength
+      ) as ArrayBuffer,
+    };
+  }
+
   // Step 1: Render original untouched receipt
   const baseCanvas = document.createElement("canvas");
   baseCanvas.width = width;
@@ -360,7 +421,7 @@ export async function forgeTamperedReceipt(
   const rawJpeg = await canvasToBytes(editCanvas, "image/jpeg", 0.97);
   const taggedJpeg = injectJpegComment(
     rawJpeg,
-    "Exported with Canva 2.4 · Quick Edit"
+    "Exported with Canva 2.4  Quick Edit"
   );
   return {
     id: `forged-jpg-${options.forgedAmount}`,
@@ -370,6 +431,26 @@ export async function forgeTamperedReceipt(
       taggedJpeg.byteOffset,
       taggedJpeg.byteOffset + taggedJpeg.byteLength
     ) as ArrayBuffer,
+  };
+}
+
+/**
+ * Generates a realistic single-pass AI-generated GCash receipt sample (matching
+ * math, zero cover-up patches) carrying C2PA APP11 provenance + subtle VAE grain.
+ */
+export async function generateAiGeneratedReceipt(): Promise<GeneratedSampleFile> {
+  const sample = await forgeTamperedReceipt({
+    forgedAmount: 12500,
+    originalAmount: 12500,
+    style: "ai-synthetic",
+    recipient: "MARIA S. REYES",
+    refNo: "6028 491 774203",
+    dateLabel: "Dec 18, 2026 4:42 PM",
+  });
+  return {
+    ...sample,
+    id: "ai-gcash",
+    fileName: "gcash-ai-generated.jpg",
   };
 }
 

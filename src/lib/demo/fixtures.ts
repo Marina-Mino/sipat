@@ -1,11 +1,16 @@
 import {
   forgeTamperedReceipt,
+  generateAiGeneratedReceipt,
   generateAuthenticReceipt,
   generateDoctoredNewsCard,
   type GeneratedSampleFile,
 } from "./forgeReceipt";
 
-export type DemoCaseId = "tampered-gcash" | "authentic-gcash" | "doctored-news";
+export type DemoCaseId =
+  | "tampered-gcash"
+  | "authentic-gcash"
+  | "ai-gcash"
+  | "doctored-news";
 
 const cache = new Map<DemoCaseId, GeneratedSampleFile>();
 
@@ -29,6 +34,8 @@ export async function loadDemoCase(
     };
   } else if (id === "authentic-gcash") {
     sample = await generateAuthenticReceipt();
+  } else if (id === "ai-gcash") {
+    sample = await generateAiGeneratedReceipt();
   } else {
     sample = await generateDoctoredNewsCard();
   }

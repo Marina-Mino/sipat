@@ -3,13 +3,23 @@ import {
   type BinaryWalkResult,
   type EditorSignatureHit,
 } from "./binaryWalker";
+import {
+  scanTextForAiProvenance,
+  type AiOriginKind,
+  type AiProvenanceHit,
+} from "./c2paScanner";
 import { parseExifMetadata, type ParsedExifSummary } from "./exifReader";
 import type { Severity } from "../forensics/types";
+
+export type { AiOriginKind, AiProvenanceHit };
 
 export interface MetadataFinding {
   id: string;
   severity: Severity;
   code:
+    | "AI_GENERATED_PROVENANCE"
+    | "AI_EDITED_PROVENANCE"
+    | "C2PA_CAMERA_SIGNED"
     | "EDITOR_SIGNATURE"
     | "PHOTOSHOP_MARKER"
     | "DATE_MODIFIED"
@@ -24,12 +34,30 @@ export interface MetadataReport {
   binary: BinaryWalkResult;
   exif: ParsedExifSummary;
   findings: MetadataFinding[];
+  aiProvenance: AiProvenanceHit | null;
   primarySoftwareLabel: string | null;
   hasSuspiciousSignal: boolean;
 }
 
 const EDITOR_TAG_RE =
   /canva|adobe\s+photoshop|photoshop\s+(?:cc|cs\d?|20\d\d|elements|express)|adobe\s+illustrator|photopea|picsart|pixellab|ibis\s*paint|phonto|pixlr|inshot|meitu|bazaart|remini|gimp|figma|snapseed|capcut|lightroom|pixelmator|procreate|krita|paint\.net|affinity|coreldraw/i;
+
+function pickPrimaryAiHit(hits: AiProvenanceHit[]): AiProvenanceHit | null {
+  if (hits.length === 0) return null;
+  const rank = (o: AiOriginKind) =>
+    o === "ai-generated"
+      ? 4
+      : o === "ai-edited"
+        ? 3
+        : o === "camera-signed"
+          ? 2
+          : 1;
+  return [...hits].sort((a, b) => {
+    const diff = rank(b.origin) - rank(a.origin);
+    if (diff !== 0) return diff;
+    return Number(b.hasC2paManifest) - Number(a.hasC2paManifest);
+  })[0];
+}
 
 export async function inspectImageMetadata(
   buffer: ArrayBuffer,
@@ -40,8 +68,52 @@ export async function inspectImageMetadata(
 
   const findings: MetadataFinding[] = [];
   const mergedHits: EditorSignatureHit[] = [...binary.editorHits];
+  const mergedAiHits: AiProvenanceHit[] = [...binary.aiProvenanceHits];
+
+  const pushUniqueAi = (hit: AiProvenanceHit | null) => {
+    if (!hit) return;
+    const dup = mergedAiHits.some(
+      (h) =>
+        h.origin === hit.origin &&
+        (h.generator.toLowerCase() === hit.generator.toLowerCase() ||
+          h.hasC2paManifest)
+    );
+    if (!dup) mergedAiHits.push(hit);
+  };
+
+  // Scan parsed EXIF/XMP fields for AI disclosures (DigitalSourceType, Credit, UserComment)
+  if (exif.digitalSourceType) {
+    pushUniqueAi(
+      scanTextForAiProvenance(
+        "DigitalSourceType",
+        `${exif.digitalSourceType} ${exif.credit ?? ""} ${exif.software ?? ""}`,
+        "XMP DigitalSourceType"
+      )
+    );
+  }
+  if (exif.credit) {
+    pushUniqueAi(
+      scanTextForAiProvenance("Credit", exif.credit, "EXIF/XMP Credit")
+    );
+  }
+  if (exif.userComment) {
+    pushUniqueAi(
+      scanTextForAiProvenance("UserComment", exif.userComment, "EXIF UserComment")
+    );
+  }
+  if (exif.imageDescription) {
+    pushUniqueAi(
+      scanTextForAiProvenance("Description", exif.imageDescription, "EXIF Description")
+    );
+  }
 
   const exifSoftware = exif.software ?? exif.creatorTool;
+  if (exifSoftware) {
+    pushUniqueAi(
+      scanTextForAiProvenance("Software", exifSoftware, "EXIF/XMP Software")
+    );
+  }
+
   if (exifSoftware && EDITOR_TAG_RE.test(exifSoftware)) {
     const lowerSoft = exifSoftware.toLowerCase();
     const already = mergedHits.some(
@@ -55,6 +127,32 @@ export async function inspectImageMetadata(
         editor: exifSoftware,
         source: "EXIF/XMP Software",
         snippet: exifSoftware,
+      });
+    }
+  }
+
+  const aiProvenance = pickPrimaryAiHit(mergedAiHits);
+  if (aiProvenance) {
+    if (aiProvenance.origin === "ai-generated") {
+      findings.push({
+        id: "meta-ai-generated",
+        severity: "high",
+        code: "AI_GENERATED_PROVENANCE",
+        detail: `${aiProvenance.generator} (${aiProvenance.source})`,
+      });
+    } else if (aiProvenance.origin === "ai-edited") {
+      findings.push({
+        id: "meta-ai-edited",
+        severity: "high",
+        code: "AI_EDITED_PROVENANCE",
+        detail: `${aiProvenance.generator} (${aiProvenance.source})`,
+      });
+    } else if (aiProvenance.origin === "camera-signed") {
+      findings.push({
+        id: "meta-c2pa-camera",
+        severity: "info",
+        code: "C2PA_CAMERA_SIGNED",
+        detail: `Camera-signed C2PA Content Credentials (${aiProvenance.source})`,
       });
     }
   }
@@ -117,7 +215,12 @@ export async function inspectImageMetadata(
     });
   }
 
+  const isAiFlagged =
+    aiProvenance?.origin === "ai-generated" ||
+    aiProvenance?.origin === "ai-edited";
+
   const primarySoftwareLabel =
+    (isAiFlagged ? aiProvenance?.generator : null) ??
     mergedHits[0]?.editor ??
     exifSoftware ??
     (binary.jpegEstimatedQuality !== null
@@ -132,9 +235,11 @@ export async function inspectImageMetadata(
     binary: {
       ...binary,
       editorHits: mergedHits,
+      aiProvenanceHits: mergedAiHits,
     },
     exif,
     findings,
+    aiProvenance,
     primarySoftwareLabel,
     hasSuspiciousSignal,
   };

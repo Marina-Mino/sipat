@@ -146,6 +146,7 @@ export function LiveForgeModal({
                     [
                       ["jpeg-splice", t.styleJpeg],
                       ["png-coverup", t.stylePng],
+                      ["ai-synthetic", t.styleAi],
                     ] as const
                   ).map(([value, label]) => {
                     const active = style === value;

@@ -27,6 +27,15 @@ export interface HotspotPin extends NormalizedBox {
   severity: "high" | "medium";
 }
 
+export interface SyntheticUiReport {
+  checked: boolean;
+  sampledFlatBlocks: number;
+  noisyBlockRatio: number;
+  meanHighPass: number;
+  meanChromaJitter: number;
+  flagged: boolean;
+}
+
 export interface ForensicsWorkerAnalyzeRequest {
   type: "ANALYZE";
   requestId: number;
@@ -35,6 +44,7 @@ export interface ForensicsWorkerAnalyzeRequest {
   gain: number;
   isNonJpeg: boolean;
   jpegEstimatedQuality: number | null;
+  hasCameraExif: boolean;
   origRgba: ArrayBuffer;
   recompRgba: ArrayBuffer;
 }
@@ -57,6 +67,7 @@ export interface ForensicsWorkerAnalyzeResponse {
   height: number;
   maps: Record<LensId, ArrayBuffer>;
   hotspots: HotspotPin[];
+  syntheticUi: SyntheticUiReport;
   elaMeanEnergy: number;
   elapsedMs: number;
 }

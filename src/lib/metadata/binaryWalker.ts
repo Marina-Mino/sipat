@@ -1,7 +1,15 @@
+import {
+  inspectC2paManifestBytes,
+  reassembleApp11Jumbf,
+  scanTextForAiProvenance,
+  type AiProvenanceHit,
+  type App11Fragment,
+} from "./c2paScanner";
+
 export type DetectedFormat = "PNG" | "JPEG" | "WEBP" | "UNKNOWN";
 
 export interface BinarySegment {
-  kind: "png-chunk" | "jpeg-marker";
+  kind: "png-chunk" | "jpeg-marker" | "webp-chunk";
   code: string;
   label: string;
   offset: number;
@@ -30,6 +38,8 @@ export interface BinaryWalkResult {
   segments: BinarySegment[];
   textEntries: TextMetadataEntry[];
   editorHits: EditorSignatureHit[];
+  aiProvenanceHits: AiProvenanceHit[];
+  hasC2paManifest: boolean;
   hasPhotoshopMarker: boolean;
   hasAdobeMarker: boolean;
   jpegEstimatedQuality: number | null;
@@ -74,6 +84,7 @@ const JPEG_MARKER_NAMES: Record<number, string> = {
   0xe0: "APP0 (JFIF)",
   0xe1: "APP1 (EXIF / XMP)",
   0xe2: "APP2 (ICC Profile)",
+  0xeb: "APP11 (C2PA / JUMBF)",
   0xed: "APP13 (IPTC / 8BIM Metadata)",
   0xee: "APP14 (Adobe Transform)",
   0xdb: "DQT (Quantization Table)",
@@ -126,6 +137,17 @@ function scanEditorHits(
       }
     }
   }
+}
+
+function pushAiHit(hit: AiProvenanceHit | null, list: AiProvenanceHit[]): void {
+  if (!hit) return;
+  const dup = list.some(
+    (existing) =>
+      existing.origin === hit.origin &&
+      existing.generator.toLowerCase() === hit.generator.toLowerCase() &&
+      existing.source === hit.source
+  );
+  if (!dup) list.push(hit);
 }
 
 export function detectFormatFromBytes(bytes: Uint8Array): DetectedFormat {
@@ -205,8 +227,9 @@ function evaluateAspectRatio(
 
 /**
  * Pure zero-dependency ArrayBuffer + DataView binary walker:
- * Parses PNG chunks, JPEG markers/DQT tables, hidden text comments, and
- * known image-editor signatures directly from raw file bytes.
+ * Parses PNG chunks (including caBX C2PA & AI prompt chunks), JPEG markers
+ * (including fragmented APP11 C2PA/JUMBF & DQT tables), and WebP RIFF chunks
+ * (VP8X/VP8/VP8L/EXIF/XMP/C2PA) directly from raw file bytes.
  */
 export function walkImageBinary(
   buffer: ArrayBuffer,
@@ -227,8 +250,10 @@ export function walkImageBinary(
   const segments: BinarySegment[] = [];
   const textEntries: TextMetadataEntry[] = [];
   const editorHits: EditorSignatureHit[] = [];
+  const aiProvenanceHits: AiProvenanceHit[] = [];
   let width: number | null = null;
   let height: number | null = null;
+  let hasC2paManifest = false;
   let hasPhotoshopMarker = false;
   let hasAdobeMarker = false;
   let jpegEstimatedQuality: number | null = null;
@@ -249,7 +274,7 @@ export function walkImageBinary(
         height = view.getUint32(dataStart + 4, false);
         const bitDepth = bytes[dataStart + 8];
         const colorType = bytes[dataStart + 9];
-        preview = `${width}×${height} · ${bitDepth}-bit · colorType ${colorType}`;
+        preview = `${width}×${height}  ${bitDepth}-bit  type ${colorType}`;
       } else if (type === "pHYs" && length >= 9) {
         const pxX = view.getUint32(dataStart, false);
         const pxY = view.getUint32(dataStart + 4, false);
@@ -258,6 +283,16 @@ export function walkImageBinary(
           unit === 1
             ? `${Math.round(pxX / 39.3701)} DPI`
             : `${pxX}×${pxY} aspect`;
+      } else if (type === "caBX" && length > 0) {
+        hasC2paManifest = true;
+        const c2paHit = inspectC2paManifestBytes(
+          bytes.subarray(dataStart, dataStart + length),
+          "C2PA (PNG caBX)"
+        );
+        pushAiHit(c2paHit, aiProvenanceHits);
+        preview = c2paHit
+          ? `${c2paHit.generator} (${length} bytes)`
+          : `C2PA manifest (${length} bytes)`;
       } else if (type === "tEXt" && length > 0) {
         let nullPos = -1;
         for (let i = 0; i < length; i++) {
@@ -271,14 +306,22 @@ export function walkImageBinary(
           const value = decodeTextLoose(
             bytes,
             dataStart + nullPos + 1,
-            length - nullPos - 1
+            Math.min(length - nullPos - 1, 65_536)
           ).trim();
-          textEntries.push({ source: "PNG tEXt", key, value });
+          textEntries.push({
+            source: "PNG tEXt",
+            key,
+            value: value.slice(0, 240),
+          });
           preview = `${key}: ${value.slice(0, 64)}`;
           scanEditorHits(`${key} ${value}`, "PNG tEXt", editorHits);
+          pushAiHit(
+            scanTextForAiProvenance(key, value, "PNG tEXt"),
+            aiProvenanceHits
+          );
         }
       } else if (type === "iTXt" && length > 0) {
-        const raw = decodeTextLoose(bytes, dataStart, Math.min(length, 4096));
+        const raw = decodeTextLoose(bytes, dataStart, Math.min(length, 65_536));
         const parts = raw.split("\0");
         const key = (parts[0] ?? "iTXt").trim();
         const value = parts.slice(1).join(" ").replace(/\s+/g, " ").trim();
@@ -290,11 +333,21 @@ export function walkImageBinary(
           });
           preview = `${key}: ${value.slice(0, 64)}`;
           scanEditorHits(`${key} ${value}`, "PNG iTXt", editorHits);
+          pushAiHit(
+            scanTextForAiProvenance(key, value, "PNG iTXt"),
+            aiProvenanceHits
+          );
         }
       } else if (type === "eXIf" || type === "iCCP" || type === "zTXt") {
-        const snippet = decodeAscii(bytes, dataStart, Math.min(length, 256)).trim();
+        const snippet = decodeAscii(bytes, dataStart, Math.min(length, 4096)).trim();
         preview = `${length} bytes`;
         scanEditorHits(snippet, `PNG ${type}`, editorHits);
+        if (type === "eXIf") {
+          pushAiHit(
+            scanTextForAiProvenance("EXIF", snippet, "PNG eXIf"),
+            aiProvenanceHits
+          );
+        }
       }
 
       if (type !== "IDAT" || segments.filter((s) => s.code === "IDAT").length < 1) {
@@ -306,17 +359,19 @@ export function walkImageBinary(
               ? "Image Header"
               : type === "IDAT"
                 ? "Compressed Image Data"
-                : type === "tEXt" || type === "iTXt" || type === "zTXt"
-                  ? "Text Metadata"
-                  : type === "pHYs"
-                    ? "Physical Pixel Dimensions"
-                    : type === "iCCP"
-                      ? "ICC Color Profile"
-                      : type === "eXIf"
-                        ? "Embedded EXIF"
-                        : type === "IEND"
-                          ? "Image Trailer"
-                          : "Ancillary Chunk",
+                : type === "caBX"
+                  ? "C2PA Content Credentials"
+                  : type === "tEXt" || type === "iTXt" || type === "zTXt"
+                    ? "Text Metadata"
+                    : type === "pHYs"
+                      ? "Physical Pixel Dimensions"
+                      : type === "iCCP"
+                        ? "ICC Color Profile"
+                        : type === "eXIf"
+                          ? "Embedded EXIF"
+                          : type === "IEND"
+                            ? "Image Trailer"
+                            : "Ancillary Chunk",
           offset,
           length,
           preview,
@@ -335,6 +390,7 @@ export function walkImageBinary(
       length: 2,
     });
 
+    const app11Fragments: App11Fragment[] = [];
     let offset = 2;
     while (offset + 4 <= bytes.length) {
       if (bytes[offset] !== 0xff) {
@@ -403,19 +459,50 @@ export function walkImageBinary(
           });
           preview = comment.slice(0, 64);
           scanEditorHits(comment, "JPEG COM", editorHits);
+          pushAiHit(
+            scanTextForAiProvenance("Comment", comment, "JPEG COM"),
+            aiProvenanceHits
+          );
         }
       } else if (marker === 0xe1) {
         const text = decodeTextLoose(
           bytes,
           payloadStart,
-          Math.min(payloadLen, 8192)
+          Math.min(payloadLen, 65_536)
         );
+        const isXmp = text.includes("adobe.com/xap") || text.includes("xmp");
         preview = text.startsWith("Exif")
           ? "EXIF payload"
-          : text.includes("adobe.com/xap") || text.includes("xmp")
+          : isXmp
             ? "XMP XML payload"
             : `${payloadLen} bytes`;
         scanEditorHits(text, "JPEG APP1", editorHits);
+        pushAiHit(
+          scanTextForAiProvenance(
+            isXmp ? "XMP" : "EXIF",
+            text,
+            isXmp ? "XMP (JPEG APP1)" : "JPEG APP1"
+          ),
+          aiProvenanceHits
+        );
+      } else if (marker === 0xeb) {
+        // ISO/IEC 19566-5 JUMBF / C2PA APP11 framing: "JP" (2B) + En (2B) + Z (4B) + payload
+        if (
+          payloadLen >= 10 &&
+          bytes[payloadStart] === 0x4a &&
+          bytes[payloadStart + 1] === 0x50
+        ) {
+          const instance = view.getUint16(payloadStart + 2, false);
+          const sequence = view.getUint32(payloadStart + 4, false);
+          app11Fragments.push({
+            instance,
+            sequence,
+            payload: bytes.subarray(payloadStart + 8, payloadStart + payloadLen),
+          });
+          preview = `JUMBF / C2PA packet #${sequence} (${payloadLen} bytes)`;
+        } else {
+          preview = `APP11 (${payloadLen} bytes)`;
+        }
       } else if (marker === 0xed) {
         const text = decodeAscii(bytes, payloadStart, Math.min(payloadLen, 2048));
         // iOS ImageIO and cameras store standard IPTC data in APP13 ("Photoshop 3.0 8BIM").
@@ -445,6 +532,123 @@ export function walkImageBinary(
       // Stop walking once entropy-coded pixel scan begins
       if (marker === 0xda) break;
     }
+
+    if (app11Fragments.length > 0) {
+      const stores = reassembleApp11Jumbf(app11Fragments);
+      for (const store of stores) {
+        const hit = inspectC2paManifestBytes(store, "C2PA (JPEG APP11)");
+        if (hit) {
+          hasC2paManifest = true;
+          pushAiHit(hit, aiProvenanceHits);
+        }
+      }
+    }
+  } else if (format === "WEBP") {
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const fourcc = decodeAscii(bytes, offset, 4);
+      const chunkSize = view.getUint32(offset + 4, true);
+      const dataStart = offset + 8;
+      if (dataStart + chunkSize > bytes.length) break;
+
+      let preview: string | undefined;
+
+      if (fourcc === "VP8X" && chunkSize >= 10) {
+        width =
+          1 +
+          (bytes[dataStart + 4] |
+            (bytes[dataStart + 5] << 8) |
+            (bytes[dataStart + 6] << 16));
+        height =
+          1 +
+          (bytes[dataStart + 7] |
+            (bytes[dataStart + 8] << 8) |
+            (bytes[dataStart + 9] << 16));
+        preview = `${width}×${height}`;
+      } else if (
+        fourcc === "VP8 " &&
+        width === null &&
+        chunkSize >= 10 &&
+        bytes[dataStart + 3] === 0x9d &&
+        bytes[dataStart + 4] === 0x01 &&
+        bytes[dataStart + 5] === 0x2a
+      ) {
+        width = view.getUint16(dataStart + 6, true) & 0x3fff;
+        height = view.getUint16(dataStart + 8, true) & 0x3fff;
+        preview = `${width}×${height}`;
+      } else if (
+        fourcc === "VP8L" &&
+        width === null &&
+        chunkSize >= 5 &&
+        bytes[dataStart] === 0x2f
+      ) {
+        const bits = view.getUint32(dataStart + 1, true);
+        width = (bits & 0x3fff) + 1;
+        height = ((bits >>> 14) & 0x3fff) + 1;
+        preview = `${width}×${height} lossless`;
+      } else if (fourcc === "C2PA" && chunkSize > 0) {
+        hasC2paManifest = true;
+        const c2paHit = inspectC2paManifestBytes(
+          bytes.subarray(dataStart, dataStart + chunkSize),
+          "C2PA (WebP)"
+        );
+        pushAiHit(c2paHit, aiProvenanceHits);
+        preview = c2paHit
+          ? `${c2paHit.generator} (${chunkSize} bytes)`
+          : `C2PA manifest (${chunkSize} bytes)`;
+      } else if (fourcc === "XMP " && chunkSize > 0) {
+        const text = decodeTextLoose(
+          bytes,
+          dataStart,
+          Math.min(chunkSize, 65_536)
+        );
+        preview = `XMP XML (${chunkSize} bytes)`;
+        scanEditorHits(text, "WebP XMP", editorHits);
+        pushAiHit(
+          scanTextForAiProvenance("XMP", text, "WebP XMP"),
+          aiProvenanceHits
+        );
+      } else if (fourcc === "EXIF" && chunkSize > 0) {
+        const text = decodeTextLoose(
+          bytes,
+          dataStart,
+          Math.min(chunkSize, 65_536)
+        );
+        preview = `EXIF (${chunkSize} bytes)`;
+        scanEditorHits(text, "WebP EXIF", editorHits);
+        pushAiHit(
+          scanTextForAiProvenance("EXIF", text, "WebP EXIF"),
+          aiProvenanceHits
+        );
+      }
+
+      segments.push({
+        kind: "webp-chunk",
+        code: fourcc.trim(),
+        label:
+          fourcc === "VP8X"
+            ? "Extended WebP Header"
+            : fourcc === "VP8 "
+              ? "Lossy VP8 Image"
+              : fourcc === "VP8L"
+                ? "Lossless VP8L Image"
+                : fourcc === "C2PA"
+                  ? "C2PA Content Credentials"
+                  : fourcc === "XMP "
+                    ? "XMP Metadata"
+                    : fourcc === "EXIF"
+                      ? "Embedded EXIF"
+                      : fourcc === "ICCP"
+                        ? "ICC Color Profile"
+                        : "WebP RIFF Chunk",
+        offset,
+        length: chunkSize,
+        preview,
+      });
+
+      // RIFF chunks are padded to even byte boundaries
+      offset = dataStart + chunkSize + (chunkSize & 1);
+    }
   }
 
   return {
@@ -456,6 +660,8 @@ export function walkImageBinary(
     segments,
     textEntries,
     editorHits,
+    aiProvenanceHits,
+    hasC2paManifest,
     hasPhotoshopMarker,
     hasAdobeMarker,
     jpegEstimatedQuality,

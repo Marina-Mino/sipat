@@ -14,6 +14,7 @@ interface DemoSamplesRailProps {
 const DEMO_IDS: DemoCaseId[] = [
   "tampered-gcash",
   "authentic-gcash",
+  "ai-gcash",
   "doctored-news",
 ];
 
@@ -57,6 +58,7 @@ export function DemoSamplesRail({
   const labels: Record<DemoCaseId, string> = {
     "tampered-gcash": t.demoTampered,
     "authentic-gcash": t.demoAuthentic,
+    "ai-gcash": t.demoAiFake,
     "doctored-news": t.demoViral,
   };
 
@@ -68,7 +70,7 @@ export function DemoSamplesRail({
         borderColor: "var(--tray-border)",
         boxShadow: "var(--tray-shadow)",
       }}
-      className="hidden md:flex flex-col gap-2 w-[108px] p-2.5 rounded-2xl backdrop-blur-xl border select-none transition-colors"
+      className="hidden md:flex flex-col gap-1.5 w-[108px] p-2 rounded-2xl backdrop-blur-xl border select-none transition-colors"
     >
       <div className="flex items-center gap-1.5 px-1 pt-0.5 text-[11.5px] font-semibold text-[var(--text-primary)]">
         <Images
@@ -78,7 +80,7 @@ export function DemoSamplesRail({
         <span className="truncate">{t.demoSamplesTitle}</span>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         {DEMO_IDS.map((id) => {
           const isActive = activeCase === id;
           const src = thumbs[id];
@@ -105,7 +107,7 @@ export function DemoSamplesRail({
                   : "hover:border-[var(--border-strong)]"
               }`}
             >
-              <div className="relative w-full h-[52px] rounded-lg overflow-hidden bg-[var(--bg-stage)] border border-[var(--border-hairline)]">
+              <div className="relative w-full h-[44px] rounded-lg overflow-hidden bg-[var(--bg-stage)] border border-[var(--border-hairline)]">
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
