@@ -35,7 +35,9 @@ export function parsePesoNumber(
     .replace(/(?<![A-Za-z0-9])[PFEBR](?=\s*\d)/g, " ")
     .replace(/(?<=[\d,.])[Oo](?=[\d,.])/g, "0")
     .replace(/\s*,\s*/g, ",")
-    .replace(/\s*\.\s*/g, ".");
+    .replace(/\s*\.\s*/g, ".")
+    // Rejoin wide-tracked OCR split like "50 0.00" -> "500.00" (seen on Canva display fonts)
+    .replace(/(\d) (\d{1,2}\.\d{2})\b/g, "$1$2");
 
   // 1. Prefer formatted decimal currency values like 15,000.00 or 608.00 or 0.00
   const decimalMatches = cleaned.match(

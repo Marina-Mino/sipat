@@ -17,6 +17,8 @@ function smoothedModeInRange(
   let bestBin = minBin;
   let bestScore = -1;
   for (let b = minBin; b <= maxBin; b++) {
+    // Skip empty bins so a 0-count valley between two peaks (e.g. 253 and 255) never wins
+    if (hist[b] === 0) continue;
     const s =
       (b > minBin ? hist[b - 1] : 0) +
       hist[b] * 2 +
@@ -26,6 +28,7 @@ function smoothedModeInRange(
       bestBin = b;
     }
   }
+  if (bestScore < 0) return minBin;
   let wSum = 0;
   let vSum = 0;
   for (
@@ -50,14 +53,21 @@ export function computeCoverUpScalar(
   const rowBgLuma = new Float32Array(height);
   // 0 = none, 1 = light card row, 2 = neutral dark-mode card row
   const rowCardMode = new Uint8Array(height);
+  const rowSymmetric = new Uint8Array(height);
+  const rowLeftMode = new Float32Array(height).fill(-1);
+  const rowRightMode = new Float32Array(height).fill(-1);
+
   const hist = new Uint32Array(256);
-  const edgeHist = new Uint32Array(256);
+  const leftHist = new Uint32Array(256);
+  const rightHist = new Uint32Array(256);
 
   for (let y = 0; y < height; y++) {
     hist.fill(0, 228, 256);
-    edgeHist.fill(0, 228, 256);
+    leftHist.fill(0, 228, 256);
+    rightHist.fill(0, 228, 256);
     hist.fill(0, 0, 56);
-    edgeHist.fill(0, 0, 56);
+    leftHist.fill(0, 0, 56);
+    rightHist.fill(0, 0, 56);
 
     const rowOff = y * width;
     let lightCount = 0;
@@ -106,27 +116,45 @@ export function computeCoverUpScalar(
       const rightEnd = lastLightX - inset;
       const rightStart = Math.max(firstLightX, rightEnd - band);
 
-      let edgeCount = 0;
+      let leftCount = 0;
       for (let x = leftStart; x <= leftEnd; x++) {
         const lum = luma[rowOff + x];
         if (lum >= 228) {
-          edgeHist[lum >= 255 ? 255 : (lum + 0.5) | 0]++;
-          edgeCount++;
+          leftHist[lum >= 255 ? 255 : (lum + 0.5) | 0]++;
+          leftCount++;
         }
       }
+      let rightCount = 0;
       for (let x = Math.max(rightStart, leftEnd + 1); x <= rightEnd; x++) {
         const lum = luma[rowOff + x];
         if (lum >= 228) {
-          edgeHist[lum >= 255 ? 255 : (lum + 0.5) | 0]++;
-          edgeCount++;
+          rightHist[lum >= 255 ? 255 : (lum + 0.5) | 0]++;
+          rightCount++;
         }
       }
 
-      rowBgLuma[y] = smoothedModeInRange(
-        edgeCount >= 12 ? edgeHist : hist,
-        228,
-        255
-      );
+      if (leftCount >= 6 && rightCount >= 6) {
+        const lMode = smoothedModeInRange(leftHist, 228, 255);
+        const rMode = smoothedModeInRange(rightHist, 228, 255);
+        rowLeftMode[y] = lMode;
+        rowRightMode[y] = rMode;
+        if (Math.abs(lMode - rMode) <= 1.2) {
+          rowSymmetric[y] = 1;
+          rowBgLuma[y] = (lMode + rMode) * 0.5;
+        } else {
+          rowBgLuma[y] = smoothedModeInRange(hist, 228, 255);
+        }
+      } else if (leftCount >= 6) {
+        const lMode = smoothedModeInRange(leftHist, 228, 255);
+        rowLeftMode[y] = lMode;
+        rowBgLuma[y] = lMode;
+      } else if (rightCount >= 6) {
+        const rMode = smoothedModeInRange(rightHist, 228, 255);
+        rowRightMode[y] = rMode;
+        rowBgLuma[y] = rMode;
+      } else {
+        rowBgLuma[y] = smoothedModeInRange(hist, 228, 255);
+      }
     } else if (darkCount > width * 0.24 && darkSpan > width * 0.35) {
       const inset = Math.max(3, Math.floor(darkSpan * 0.006));
       const band = Math.max(8, Math.floor(darkSpan * 0.045));
@@ -135,32 +163,115 @@ export function computeCoverUpScalar(
       const rightEnd = lastDarkX - inset;
       const rightStart = Math.max(firstDarkX, rightEnd - band);
 
-      let edgeCount = 0;
+      let leftCount = 0;
       for (let x = leftStart; x <= leftEnd; x++) {
         const idx = rowOff + x;
         const lum = luma[idx];
         if (lum <= 50 && spread[idx] <= 14) {
-          edgeHist[lum <= 0 ? 0 : (lum + 0.5) | 0]++;
-          edgeCount++;
+          leftHist[lum <= 0 ? 0 : (lum + 0.5) | 0]++;
+          leftCount++;
         }
       }
+      let rightCount = 0;
       for (let x = Math.max(rightStart, leftEnd + 1); x <= rightEnd; x++) {
         const idx = rowOff + x;
         const lum = luma[idx];
         if (lum <= 50 && spread[idx] <= 14) {
-          edgeHist[lum <= 0 ? 0 : (lum + 0.5) | 0]++;
-          edgeCount++;
+          rightHist[lum <= 0 ? 0 : (lum + 0.5) | 0]++;
+          rightCount++;
         }
       }
 
-      if (edgeCount >= 12) {
+      if (leftCount >= 6 && rightCount >= 6) {
         rowCardMode[y] = 2;
-        rowBgLuma[y] = smoothedModeInRange(edgeHist, 0, 50);
+        const lMode = smoothedModeInRange(leftHist, 0, 50);
+        const rMode = smoothedModeInRange(rightHist, 0, 50);
+        rowLeftMode[y] = lMode;
+        rowRightMode[y] = rMode;
+        if (Math.abs(lMode - rMode) <= 1.2) {
+          rowSymmetric[y] = 1;
+          rowBgLuma[y] = (lMode + rMode) * 0.5;
+        } else {
+          rowBgLuma[y] = smoothedModeInRange(hist, 0, 50);
+        }
+      } else if (leftCount + rightCount >= 12) {
+        rowCardMode[y] = 2;
+        const lMode = leftCount >= 6 ? smoothedModeInRange(leftHist, 0, 50) : -1;
+        const rMode = rightCount >= 6 ? smoothedModeInRange(rightHist, 0, 50) : -1;
+        rowLeftMode[y] = lMode;
+        rowRightMode[y] = rMode;
+        rowBgLuma[y] = lMode >= 0 ? lMode : rMode;
       } else {
         rowBgLuma[y] = 255;
       }
     } else {
       rowBgLuma[y] = 255;
+    }
+  }
+
+  // Anchor asymmetric rows (e.g. a Canva paint-over box dragged all the way to one card edge)
+  // against the nearest symmetric neighboring rows of the same card mode.
+  const prevSymY = new Int32Array(height).fill(-1);
+  const nextSymY = new Int32Array(height).fill(-1);
+  let lastLightSym = -1;
+  let lastDarkSym = -1;
+  for (let y = 0; y < height; y++) {
+    const m = rowCardMode[y];
+    if (m === 1) {
+      if (rowSymmetric[y]) lastLightSym = y;
+      else prevSymY[y] = lastLightSym;
+    } else if (m === 2) {
+      if (rowSymmetric[y]) lastDarkSym = y;
+      else prevSymY[y] = lastDarkSym;
+    }
+  }
+  lastLightSym = -1;
+  lastDarkSym = -1;
+  for (let y = height - 1; y >= 0; y--) {
+    const m = rowCardMode[y];
+    if (m === 1) {
+      if (rowSymmetric[y]) lastLightSym = y;
+      else nextSymY[y] = lastLightSym;
+    } else if (m === 2) {
+      if (rowSymmetric[y]) lastDarkSym = y;
+      else nextSymY[y] = lastDarkSym;
+    }
+  }
+
+  for (let y = 0; y < height; y++) {
+    if (rowCardMode[y] === 0 || rowSymmetric[y] === 1) continue;
+    const py = prevSymY[y];
+    const ny = nextSymY[y];
+    let anchorBg = -1;
+    if (py !== -1 && ny !== -1) {
+      const pBg = rowBgLuma[py];
+      const nBg = rowBgLuma[ny];
+      if (Math.abs(pBg - nBg) <= 2.0) {
+        anchorBg = (pBg + nBg) * 0.5;
+      } else {
+        anchorBg = y - py <= ny - y ? pBg : nBg;
+      }
+    } else if (py !== -1) {
+      anchorBg = rowBgLuma[py];
+    } else if (ny !== -1) {
+      anchorBg = rowBgLuma[ny];
+    }
+
+    if (anchorBg >= 0) {
+      const lMode = rowLeftMode[y];
+      const rMode = rowRightMode[y];
+      if (lMode >= 0 && rMode >= 0) {
+        rowBgLuma[y] =
+          Math.abs(lMode - anchorBg) <= Math.abs(rMode - anchorBg)
+            ? lMode
+            : rMode;
+      } else if (lMode >= 0) {
+        rowBgLuma[y] = Math.abs(lMode - anchorBg) <= 1.2 ? lMode : anchorBg;
+      } else if (rMode >= 0) {
+        rowBgLuma[y] = Math.abs(rMode - anchorBg) <= 1.2 ? rMode : anchorBg;
+      } else {
+        rowBgLuma[y] = anchorBg;
+      }
     }
   }
 

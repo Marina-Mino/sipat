@@ -667,7 +667,9 @@ export function renderProofCardCanvas(
     hasHotspots
       ? t.hotspotsFound(input.hotspots.length)
       : hasSyntheticUi
-        ? "Synthetic grain"
+        ? input.syntheticUi?.detectionMode === "dc-mottling"
+          ? "Synthetic surface"
+          : "Synthetic grain"
         : input.locale === "fil"
           ? "Malinis"
           : "Clean",
@@ -706,7 +708,13 @@ export function renderProofCardCanvas(
       ctx.fillStyle = pal.textPrimary;
       ctx.font = '500 14px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillText(
-        t.syntheticUiFlag(Math.round(input.syntheticUi.noisyBlockRatio * 100)),
+        input.syntheticUi.detectionMode === "dc-mottling"
+          ? t.syntheticUiMottleFlag(
+              Math.round(input.syntheticUi.mottledBlockRatio * 100)
+            )
+          : t.syntheticUiFlag(
+              Math.round(input.syntheticUi.noisyBlockRatio * 100)
+            ),
         rx + 13,
         curY
       );

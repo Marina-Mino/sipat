@@ -39,6 +39,7 @@ export interface Messages {
   hotspotsEmpty: string;
   hotspotsFound: (count: number) => string;
   syntheticUiFlag: (pct: number) => string;
+  syntheticUiMottleFlag: (pct: number) => string;
   pngElaNote: string;
   metadataClean: string;
   metadataEditorHit: (editor: string, source: string) => string;
@@ -92,7 +93,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       },
       noise: {
         label: "Noise",
-        hint: "3×3 Laplacian residual — separates smooth patches from grain",
+        hint: "3×3 Laplacian + 8×8 VAE mottling — exposes grain and AI surface clouds",
       },
       chroma: {
         label: "Chroma",
@@ -129,6 +130,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       n === 1 ? "1 localized outlier zone" : `${n} localized outlier zones`,
     syntheticUiFlag: (pct) =>
       `Synthetic UI surface grain across ${pct}% of flat blocks`,
+    syntheticUiMottleFlag: (pct) =>
+      `Neural VAE surface mottling across ${pct}% of flat blocks`,
     pngElaNote: "Lossless PNG — ELA limited; inspect Cover-Up X-Ray & chunks.",
     metadataClean: "No editor or AI provenance tags in headers",
     metadataEditorHit: (editor, source) => `${editor} detected in ${source}`,
@@ -223,6 +226,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       n === 1 ? "1 kahina-hinalang bahagi" : `${n} kahina-hinalang bahagi`,
     syntheticUiFlag: (pct) =>
       `Synthetic AI surface grain sa ${pct}% ng flat na background`,
+    syntheticUiMottleFlag: (pct) =>
+      `May neural VAE mottling sa ${pct}% ng flat na background`,
     pngElaNote: "PNG file ito — mas malinaw sa Cover-Up X-Ray at chunks.",
     metadataClean: "Walang bakas ng editor o AI sa file header",
     metadataEditorHit: (editor, source) => `May bakas ng ${editor} sa ${source}`,

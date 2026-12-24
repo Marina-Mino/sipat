@@ -200,7 +200,9 @@ export function EvidenceDrawer({
               {hotspots.length > 0
                 ? t.hotspotsFound(hotspots.length)
                 : hasSyntheticUiAlert
-                  ? "Synthetic grain"
+                  ? syntheticUi?.detectionMode === "dc-mottling"
+                    ? "Synthetic surface"
+                    : "Synthetic grain"
                   : locale === "fil"
                     ? "Malinis"
                     : "Clean"}
@@ -242,10 +244,18 @@ export function EvidenceDrawer({
                   className="w-full flex items-center justify-between gap-2 py-1 px-2 -mx-2 rounded-lg text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <span className="text-[13px] font-medium text-[var(--text-primary)] leading-snug">
-                    {t.syntheticUiFlag(Math.round(syntheticUi.noisyBlockRatio * 100))}
+                    {syntheticUi.detectionMode === "dc-mottling"
+                      ? t.syntheticUiMottleFlag(
+                          Math.round(syntheticUi.mottledBlockRatio * 100)
+                        )
+                      : t.syntheticUiFlag(
+                          Math.round(syntheticUi.noisyBlockRatio * 100)
+                        )}
                   </span>
                   <span className="text-[11.5px] font-medium tabular-nums text-[var(--text-secondary)] shrink-0">
-                    grain {syntheticUi.meanHighPass.toFixed(1)}
+                    {syntheticUi.detectionMode === "dc-mottling"
+                      ? `osc ${syntheticUi.meanBlockOscillation.toFixed(2)}`
+                      : `grain ${syntheticUi.meanHighPass.toFixed(1)}`}
                   </span>
                 </button>
               )}

@@ -146,6 +146,7 @@ export function Workbench() {
 
   const workerRef = useRef<Worker | null>(null);
   const analysisSeqRef = useRef(0);
+  const preferredLensRef = useRef<LensId | undefined>(undefined);
   const gainRef = useRef(gain);
   const remapSeqRef = useRef(0);
   const dragDepthRef = useRef(0);
@@ -189,11 +190,16 @@ export function Workbench() {
 
         if (msg.hotspots.length > 0) {
           const top = msg.hotspots[0];
+          if (!preferredLensRef.current) {
+            setActiveLens(top.lens);
+          }
           setFocusTarget({
             cx: top.cx,
             cy: Math.min(0.86, Math.max(0.18, top.cy)),
             nonce: Date.now(),
           });
+        } else if (msg.syntheticUi.flagged && !preferredLensRef.current) {
+          setActiveLens("noise");
         }
       } else if (msg.type === "REMAPPED") {
         if (msg.requestId !== remapSeqRef.current) return;
@@ -219,6 +225,7 @@ export function Workbench() {
       preferredLens?: LensId
     ) => {
       const seq = ++analysisSeqRef.current;
+      preferredLensRef.current = preferredLens;
       setFileName(name);
       setIsAnalyzingPixels(true);
       setIsOcrRunning(true);

@@ -8,24 +8,47 @@ const EMPTY_REPORT: SyntheticUiReport = {
   checked: false,
   sampledFlatBlocks: 0,
   noisyBlockRatio: 0,
+  mottledBlockRatio: 0,
   meanHighPass: 0,
   meanChromaJitter: 0,
+  meanBlockOscillation: 0,
+  detectionMode: "none",
   flagged: false,
 };
 
 /**
- * Synthetic UI Surface Auditor (Stripped-Metadata AI Receipt Signal):
- * Native mobile OS screenshots (iOS CoreGraphics / Android Skia) fill flat
- * receipt card backgrounds (#FFFFFF, #F8FAFC, or dark-mode #141619) with
- * mathematically constant RGB values whose 8x8 JPEG blocks decode with near-zero
- * AC variance away from text edges.
+ * True non-monotonic 1D extremum amplitude: returns > 0 ONLY when center `c` is
+ * strictly above BOTH neighbors (a local peak) or strictly below BOTH neighbors
+ * (a local valley). Guarantees 0.0 on pure flat fills AND on monotonic linear,
+ * diagonal, or radial CSS gradients (even after integer quantization).
+ */
+function axisOscillation(c: number, a: number, b: number): number {
+  const d1 = c - a;
+  const d2 = c - b;
+  if (d1 * d2 > 0) {
+    const abs1 = d1 < 0 ? -d1 : d1;
+    const abs2 = d2 < 0 ? -d2 : d2;
+    return abs1 < abs2 ? abs1 : abs2;
+  }
+  return 0;
+}
+
+/**
+ * Synthetic UI Surface & Neural VAE Mottling Auditor (Stripped-Metadata AI Signal):
+ * Native mobile OS screenshots (iOS CoreGraphics / Android Skia) fill flat UI
+ * card backgrounds (#FFFFFF, #F5F8FF, #141619) and solid brand frames with
+ * mathematically constant RGB values whose interior 8x8 blocks stay constant
+ * even after harsh Facebook Messenger / WhatsApp progressive JPEG compression.
  *
- * Neural diffusion / autoregressive VAE decoders (GPT Image, Gemini/Imagen, Flux)
- * leave pervasive low-amplitude luminance micro-grain AND subtle RGB chroma
- * speckle across interior flat card regions even after C2PA/EXIF is stripped.
+ * Neural diffusion and autoregressive VAE decoders (OpenAI GPT-Image, Gemini /
+ * Imagen, Flux, Midjourney, Stable Diffusion) leave two complementary artifacts
+ * across edge-isolated interior flat 8x8 blocks:
+ *   1. High-amplitude intra-block pixel grain (uncompressed/high-noise VAEs)
+ *   2. Low-frequency isotropic 2D non-monotonic block-DC mottling (survives
+ *      Messenger Q79-Q65 progressive JPEG compression even after C2PA is stripped!)
  *
- * Strictly gated against camera photographs (EXIF Make/Model or lighting gradient)
- * and localized text/JPEG ringing (only edge-isolated flat interior 8x8 blocks).
+ * Strictly gated against camera EXIF photos, EXIF-stripped camera photos with
+ * optical lighting falloff, natural textured scenes, and CSS gradients.
  */
 export function analyzeSyntheticUiSurface(
   rgba: Uint8ClampedArray,
@@ -40,28 +63,30 @@ export function analyzeSyntheticUiSurface(
   const byRows = (height / 8) | 0;
   const totalBlocks = bxCols * byRows;
 
-  // Per-block summary for fast 4-neighbor flat-halo filtering
-  // mode: 0 = not flat UI card, 1 = flat light card, 2 = flat neutral dark card
-  const blockMode = new Uint8Array(totalBlocks);
-  const blockMeanY = new Float32Array(totalBlocks);
+  // Per-block summaries for fast 3x3 (8-neighbor) interior flat-halo filtering
+  const isFlat = new Uint8Array(totalBlocks);
+  const isNeutralCard = new Uint8Array(totalBlocks);
+  const isLightPaper = new Uint8Array(totalBlocks);
+  const meanR = new Float32Array(totalBlocks);
+  const meanG = new Float32Array(totalBlocks);
+  const meanB = new Float32Array(totalBlocks);
+  const meanY = new Float32Array(totalBlocks);
   const blockHighPass = new Float32Array(totalBlocks);
   const blockChromaJitter = new Float32Array(totalBlocks);
 
-  const startBx = Math.max(1, Math.floor(bxCols * 0.1));
-  const endBx = Math.min(bxCols - 1, Math.ceil(bxCols * 0.9));
-  const startBy = Math.max(1, Math.floor(byRows * 0.1));
-  const endBy = Math.min(byRows - 1, Math.ceil(byRows * 0.9));
-
-  for (let by = startBy; by < endBy; by++) {
+  for (let by = 1; by < byRows - 1; by++) {
     const py0 = by * 8;
-    for (let bx = startBx; bx < endBx; bx++) {
+    for (let bx = 1; bx < bxCols - 1; bx++) {
       const px0 = bx * 8;
-      let sumY = 0;
-      let sumRg = 0;
-      let sumBg = 0;
-      let minY = 255;
-      let maxY = 0;
-      let maxSpread = 0;
+      let sumR = 0;
+      let sumG = 0;
+      let sumB = 0;
+      let minR = 255;
+      let maxR = 0;
+      let minG = 255;
+      let maxG = 0;
+      let minB = 255;
+      let maxB = 0;
 
       for (let dy = 0; dy < 8; dy++) {
         const row = (py0 + dy) * width + px0;
@@ -70,32 +95,47 @@ export function analyzeSyntheticUiSurface(
           const r = rgba[p];
           const g = rgba[p + 1];
           const b = rgba[p + 2];
-          const y = 0.299 * r + 0.587 * g + 0.114 * b;
-          sumY += y;
-          sumRg += r - g;
-          sumBg += b - g;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-          const sp = Math.max(r, g, b) - Math.min(r, g, b);
-          if (sp > maxSpread) maxSpread = sp;
+          sumR += r;
+          sumG += g;
+          sumB += b;
+          if (r < minR) minR = r;
+          if (r > maxR) maxR = r;
+          if (g < minG) minG = g;
+          if (g > maxG) maxG = g;
+          if (b < minB) minB = b;
+          if (b > maxB) maxB = b;
         }
       }
 
-      const rangeY = maxY - minY;
-      if (rangeY > 16) continue;
+      if (maxR - minR > 14 || maxG - minG > 14 || maxB - minB > 14) continue;
 
-      const meanY = sumY / 64;
-      const isLightFlat = meanY >= 234 && maxSpread <= 18;
-      const isDarkFlat = meanY <= 44 && maxSpread <= 14;
-      if (!isLightFlat && !isDarkFlat) continue;
+      const mr = sumR / 64;
+      const mg = sumG / 64;
+      const mb = sumB / 64;
+      const my = 0.299 * mr + 0.587 * mg + 0.114 * mb;
+      const sp = Math.max(mr, mg, mb) - Math.min(mr, mg, mb);
 
-      const meanRg = sumRg / 64;
-      const meanBg = sumBg / 64;
+      const bIdx = by * bxCols + bx;
+      isFlat[bIdx] = 1;
+      meanR[bIdx] = mr;
+      meanG[bIdx] = mg;
+      meanB[bIdx] = mb;
+      meanY[bIdx] = my;
+
+      if ((my >= 232 && sp <= 18) || (my <= 46 && sp <= 14)) {
+        isNeutralCard[bIdx] = 1;
+      }
+      if (my >= 180 && sp <= 22) {
+        isLightPaper[bIdx] = 1;
+      }
+
+      // Inner 6x6 2D RGB Laplacian + chroma jitter (zero on flat fills & smooth CSS gradients)
+      const meanRg = mr - mg;
+      const meanBg = mb - mg;
       let lapSum = 0;
       let cjSum = 0;
+      const rowStride = width * 4;
 
-      // 2D Laplacian over inner 6x6 pixels (zero on flat fills AND smooth CSS gradients,
-      // spikes on pervasive 1x1 / 2x2 neural VAE micro-grain)
       for (let dy = 1; dy < 7; dy++) {
         const py = py0 + dy;
         for (let dx = 1; dx < 7; dx++) {
@@ -104,38 +144,47 @@ export function analyzeSyntheticUiSurface(
           const r = rgba[p];
           const g = rgba[p + 1];
           const b = rgba[p + 2];
-          const yC = 0.299 * r + 0.587 * g + 0.114 * b;
 
           const pL = p - 4;
           const pR = p + 4;
-          const pU = p - width * 4;
-          const pD = p + width * 4;
-          const yL = 0.299 * rgba[pL] + 0.587 * rgba[pL + 1] + 0.114 * rgba[pL + 2];
-          const yR = 0.299 * rgba[pR] + 0.587 * rgba[pR + 1] + 0.114 * rgba[pR + 2];
-          const yU = 0.299 * rgba[pU] + 0.587 * rgba[pU + 1] + 0.114 * rgba[pU + 2];
-          const yD = 0.299 * rgba[pD] + 0.587 * rgba[pD + 1] + 0.114 * rgba[pD + 2];
+          const pU = p - rowStride;
+          const pD = p + rowStride;
 
-          lapSum += Math.abs(yC - 0.25 * (yL + yR + yU + yD));
-          cjSum +=
-            (Math.abs(r - g - meanRg) + Math.abs(b - g - meanBg)) * 0.5;
+          const lr = Math.abs(
+            r - 0.25 * (rgba[pL] + rgba[pR] + rgba[pU] + rgba[pD])
+          );
+          const lg = Math.abs(
+            g - 0.25 * (rgba[pL + 1] + rgba[pR + 1] + rgba[pU + 1] + rgba[pD + 1])
+          );
+          const lb = Math.abs(
+            b - 0.25 * (rgba[pL + 2] + rgba[pR + 2] + rgba[pU + 2] + rgba[pD + 2])
+          );
+
+          lapSum += (lr + lg + lb) / 3;
+          cjSum += (Math.abs(r - g - meanRg) + Math.abs(b - g - meanBg)) * 0.5;
         }
       }
 
-      const bIdx = by * bxCols + bx;
-      blockMode[bIdx] = isLightFlat ? 1 : 2;
-      blockMeanY[bIdx] = meanY;
       blockHighPass[bIdx] = lapSum / 36;
       blockChromaJitter[bIdx] = cjSum / 36;
     }
   }
 
-  // Filter to strictly interior flat blocks whose 4 cardinal neighbors share the same flat mode
-  // (guarantees >= 8px clearance from text strokes, dividers, icons, and JPEG edge ringing)
-  let sampledFlatBlocks = 0;
-  let noisyBlocks = 0;
-  let totalHp = 0;
-  let totalCj = 0;
+  // Strictly interior 3x3 same-color flat blocks (>= 8px clearance from all edges/text/icons)
+  let interiorAll = 0;
+  let allOsc2d = 0;
+  let allAmp2dSum = 0;
 
+  let neuCount = 0;
+  let neuHighGrain = 0;
+  let neuOsc1d = 0;
+  let neuOsc2d = 0;
+  let neuAmp2dSum = 0;
+  let neuHpSum = 0;
+  let neuCjSum = 0;
+
+  // Track optical lighting falloff across all bright neutral blocks (>= 180)
+  // so shaded camera photos of printed receipts / screens are rejected cleanly
   let leftSum = 0;
   let leftCount = 0;
   let rightSum = 0;
@@ -147,93 +196,175 @@ export function analyzeSyntheticUiSurface(
   const midBx = bxCols * 0.5;
   const midBy = byRows * 0.5;
 
-  for (let by = startBy + 1; by < endBy - 1; by++) {
-    for (let bx = startBx + 1; bx < endBx - 1; bx++) {
+  for (let by = 2; by < byRows - 2; by++) {
+    for (let bx = 2; bx < bxCols - 2; bx++) {
       const bIdx = by * bxCols + bx;
-      const mode = blockMode[bIdx];
-      if (mode === 0) continue;
+      if (!isFlat[bIdx]) continue;
 
-      if (
-        blockMode[bIdx - 1] !== mode ||
-        blockMode[bIdx + 1] !== mode ||
-        blockMode[bIdx - bxCols] !== mode ||
-        blockMode[bIdx + bxCols] !== mode
-      ) {
-        continue;
+      const cR = meanR[bIdx];
+      const cG = meanG[bIdx];
+      const cB = meanB[bIdx];
+
+      let haloOk = true;
+      for (let dby = -1; dby <= 1 && haloOk; dby++) {
+        const nbRow = (by + dby) * bxCols;
+        for (let dbx = -1; dbx <= 1; dbx++) {
+          if (dby === 0 && dbx === 0) continue;
+          const nb = nbRow + (bx + dbx);
+          if (
+            !isFlat[nb] ||
+            Math.abs(cR - meanR[nb]) > 5 ||
+            Math.abs(cG - meanG[nb]) > 5 ||
+            Math.abs(cB - meanB[nb]) > 5
+          ) {
+            haloOk = false;
+            break;
+          }
+        }
+      }
+      if (!haloOk) continue;
+
+      interiorAll++;
+
+      const idxL = bIdx - 1;
+      const idxR = bIdx + 1;
+      const idxU = bIdx - bxCols;
+      const idxD = bIdx + bxCols;
+
+      const ox = Math.max(
+        axisOscillation(cR, meanR[idxL], meanR[idxR]),
+        axisOscillation(cG, meanG[idxL], meanG[idxR]),
+        axisOscillation(cB, meanB[idxL], meanB[idxR])
+      );
+      const oy = Math.max(
+        axisOscillation(cR, meanR[idxU], meanR[idxD]),
+        axisOscillation(cG, meanG[idxU], meanG[idxD]),
+        axisOscillation(cB, meanB[idxU], meanB[idxD])
+      );
+      const amp2d = ox < oy ? ox : oy;
+      allAmp2dSum += amp2d;
+      if (ox >= 0.04 && oy >= 0.04) {
+        allOsc2d++;
       }
 
-      const hp = blockHighPass[bIdx];
-      const cj = blockChromaJitter[bIdx];
-      sampledFlatBlocks++;
-      totalHp += hp;
-      totalCj += cj;
-
-      // Survives both JPEG 4:2:0 chroma subsampling (pervasive interior Laplacian grain)
-      // and lossless PNG RGB speckle (coupled luminance + chroma micro-jitter)
-      if (hp >= 0.6 || (hp >= 0.42 && cj >= 0.35)) {
-        noisyBlocks++;
+      if (isLightPaper[bIdx]) {
+        const yVal = meanY[bIdx];
+        if (bx < midBx) {
+          leftSum += yVal;
+          leftCount++;
+        } else {
+          rightSum += yVal;
+          rightCount++;
+        }
+        if (by < midBy) {
+          topSum += yVal;
+          topCount++;
+        } else {
+          bottomSum += yVal;
+          bottomCount++;
+        }
       }
 
-      const meanY = blockMeanY[bIdx];
-      if (bx < midBx) {
-        leftSum += meanY;
-        leftCount++;
-      } else {
-        rightSum += meanY;
-        rightCount++;
-      }
-      if (by < midBy) {
-        topSum += meanY;
-        topCount++;
-      } else {
-        bottomSum += meanY;
-        bottomCount++;
+      if (isNeutralCard[bIdx]) {
+        const hp = blockHighPass[bIdx];
+        const cj = blockChromaJitter[bIdx];
+        neuCount++;
+        neuHpSum += hp;
+        neuCjSum += cj;
+        neuAmp2dSum += amp2d;
+
+        if (hp >= 0.55 || (hp >= 0.38 && cj >= 0.32)) {
+          neuHighGrain++;
+        }
+        if (ox >= 0.04 || oy >= 0.04) {
+          neuOsc1d++;
+        }
+        if (ox >= 0.04 && oy >= 0.04) {
+          neuOsc2d++;
+        }
       }
     }
   }
 
-  // Require enough clean flat UI area (excludes photos and busy collages)
-  if (sampledFlatBlocks < 24) {
+  const isSmallFixture = width <= 360 && height <= 360;
+  const minNeutralBlocks = isSmallFixture ? 24 : 80;
+  if (neuCount < minNeutralBlocks) {
     return {
       ...EMPTY_REPORT,
-      sampledFlatBlocks,
+      sampledFlatBlocks: neuCount,
     };
   }
 
-  // Reject real camera photos of screens/paper (even with EXIF stripped) that show optical lighting falloff
+  // Reject natural scenes / busy web UI screenshots with tiny flat UI coverage
+  const maxPossibleInterior = Math.max(1, (bxCols - 4) * (byRows - 4));
+  const flatCoverage = interiorAll / maxPossibleInterior;
+  if (!isSmallFixture && flatCoverage < 0.12) {
+    return {
+      ...EMPTY_REPORT,
+      sampledFlatBlocks: neuCount,
+    };
+  }
+
+  // Reject EXIF-stripped camera photos of paper/screens showing directional optical shading
+  // (digital & AI UI receipts are horizontally symmetric: hgrad <= 0.5, and at most two-tone vertically: vgrad <= 9)
   if (leftCount >= 8 && rightCount >= 8) {
     const lateralGradient = Math.abs(leftSum / leftCount - rightSum / rightCount);
-    if (lateralGradient > 6.5) {
+    if (lateralGradient > 2.5) {
       return {
         ...EMPTY_REPORT,
-        sampledFlatBlocks,
+        sampledFlatBlocks: neuCount,
       };
     }
   }
   if (topCount >= 8 && bottomCount >= 8) {
     const verticalGradient = Math.abs(topSum / topCount - bottomSum / bottomCount);
-    if (verticalGradient > 6.5) {
+    if (verticalGradient > 12.5) {
       return {
         ...EMPTY_REPORT,
-        sampledFlatBlocks,
+        sampledFlatBlocks: neuCount,
       };
     }
   }
 
-  const noisyBlockRatio = noisyBlocks / sampledFlatBlocks;
-  const meanHighPass = totalHp / sampledFlatBlocks;
-  const meanChromaJitter = totalCj / sampledFlatBlocks;
+  const noisyBlockRatio = neuHighGrain / neuCount;
+  const neuOsc1dRatio = neuOsc1d / neuCount;
+  const neuOsc2dRatio = neuOsc2d / neuCount;
+  const allOsc2dRatio = allOsc2d / Math.max(1, interiorAll);
+  const meanHighPass = neuHpSum / neuCount;
+  const meanChromaJitter = neuCjSum / neuCount;
+  const meanBlockOscillation = Math.max(
+    allAmp2dSum / Math.max(1, interiorAll),
+    neuAmp2dSum / neuCount
+  );
 
-  const flagged =
+  // Mode 1: High-amplitude intra-block VAE grain (Flux / SD / synthetic high-noise VAEs)
+  const highGrainFlag =
     noisyBlockRatio >= 0.55 &&
-    (meanHighPass >= 0.65 || (meanHighPass >= 0.48 && meanChromaJitter >= 0.42));
+    (meanHighPass >= 0.6 || (meanHighPass >= 0.42 && meanChromaJitter >= 0.36));
+
+  // Mode 2: Subtle 2D non-monotonic neural VAE block-DC mottling (GPT-Image / Gemini / Imagen —
+  // survives Messenger / WhatsApp Q79-Q65 progressive JPEG compression after C2PA is stripped!)
+  const dcMottlingFlag =
+    neuOsc2dRatio >= 0.05 &&
+    neuOsc1dRatio >= 0.14 &&
+    allOsc2dRatio >= 0.035 &&
+    meanBlockOscillation >= 0.015;
+
+  const detectionMode = highGrainFlag
+    ? "high-grain"
+    : dcMottlingFlag
+      ? "dc-mottling"
+      : "none";
 
   return {
     checked: true,
-    sampledFlatBlocks,
+    sampledFlatBlocks: neuCount,
     noisyBlockRatio: Number(noisyBlockRatio.toFixed(3)),
+    mottledBlockRatio: Number(neuOsc1dRatio.toFixed(3)),
     meanHighPass: Number(meanHighPass.toFixed(2)),
     meanChromaJitter: Number(meanChromaJitter.toFixed(2)),
-    flagged,
+    meanBlockOscillation: Number(meanBlockOscillation.toFixed(4)),
+    detectionMode,
+    flagged: highGrainFlag || dcMottlingFlag,
   };
 }

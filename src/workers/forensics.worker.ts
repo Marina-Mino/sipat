@@ -60,7 +60,7 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
       // (non-JPEG containers like PNG/WebP and <=Q76 chat-recompressed JPEGs stay visual-only).
       const coverPins = detectHotspots(coverupScalar, width, height, "coverup", {
         zThreshold: 2.75,
-        minTileEnergy: 64,
+        minTileEnergy: 48,
       });
       const skipAutoEla =
         isNonJpeg ||

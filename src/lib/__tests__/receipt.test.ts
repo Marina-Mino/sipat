@@ -317,4 +317,18 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     expect(warpHit?.severity).toBe("medium");
     expect(Math.abs(warpHit?.driftPx ?? 0)).toBeGreaterThanOrEqual(7);
   });
+
+  it("rejoins wide-tracked Canva OCR digit splits like '£50 0.00' as PHP 500.00", () => {
+    expect(parsePesoNumber("Total Amount Sent £50 0.00", true)).toBe(500);
+    const ocr = makeOcr([
+      "Sent via GCash",
+      "Amount 608.00",
+      "Total Amount Sent £50 0.00",
+      "Ref No. 4048278962065 Dec 11, 2026 10:36 AM",
+    ]);
+    const res = auditReceiptText(ocr, 1049, 2048, Date.parse("2026-12-24T00:00:00Z"));
+    expect(res.amount).toBe(608);
+    expect(res.total).toBe(500);
+    expect(res.findings.some((f) => f.code === "AMOUNT_TOTAL_MISMATCH")).toBe(true);
+  });
 });

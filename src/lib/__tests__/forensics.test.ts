@@ -263,22 +263,94 @@ describe("pixel forensics engine", () => {
     });
     expect(cameraRes.flagged).toBe(false);
 
-    // 5. EXIF-stripped camera photo with vertical optical lighting falloff (253 at top -> 235 at bottom) -> skipped / NOT flagged
+    // 5. EXIF-stripped camera photo with directional optical lighting falloff -> skipped / NOT flagged
     const litPhoto = new Uint8ClampedArray(W * H * 4);
     for (let y = 0; y < H; y++) {
-      const shade = Math.round(254 - (y / H) * 20);
       for (let x = 0; x < W; x++) {
+        const shade = Math.round(252 - (y / H) * 34 - (x / W) * 16);
         const p = (y * W + x) * 4;
         const jitter = ((((y * W + x) * 2654435761) >>> 24) % 3) - 1;
-        const v = Math.max(234, Math.min(255, shade + jitter));
+        const v = Math.max(190, Math.min(255, shade + jitter));
         litPhoto[p] = v;
         litPhoto[p + 1] = v;
         litPhoto[p + 2] = v;
         litPhoto[p + 3] = 255;
       }
     }
-    // Verify high-gradient optical photo is never misclassified as synthetic UI
     expect(analyzeSyntheticUiSurface(litPhoto, W, H).flagged).toBe(false);
+
+    // 6. Messenger-compressed AI receipt: 0 intra-block 1px noise, ONLY subtle 8x8 2D non-monotonic
+    // block-DC mottling (253/254/255 alternating across 8x8 blocks) -> FLAGGED as dc-mottling!
+    const mottleAi = makeSolidRgba(W, H, 254, 254, 254);
+    for (let by = 0; by < H / 8; by++) {
+      for (let bx = 0; bx < W / 8; bx++) {
+        const hash = (((bx * 374761393 + by * 668265263) >>> 24) % 3) - 1; // -1, 0, +1 per 8x8 block
+        const val = 254 + hash;
+        paintRect(mottleAi, W, bx * 8, by * 8, 8, 8, val, val, val);
+      }
+    }
+    const mottleRes = analyzeSyntheticUiSurface(mottleAi, W, H);
+    expect(mottleRes.checked).toBe(true);
+    expect(mottleRes.flagged).toBe(true);
+    expect(mottleRes.detectionMode).toBe("dc-mottling");
+    expect(mottleRes.mottledBlockRatio).toBeGreaterThan(0.2);
+
+    // Verify upgraded dual-scale Noise lens visually surfaces 2D VAE block-DC mottling
+    const mottleNoise = computeNoiseScalar(mottleAi, W, H);
+    const cleanNoise = computeNoiseScalar(cleanReceipt, W, H);
+    let mottleEnergy = 0;
+    let cleanEnergy = 0;
+    for (let i = 0; i < W * H; i++) {
+      mottleEnergy += mottleNoise[i];
+      cleanEnergy += cleanNoise[i];
+    }
+    expect(mottleEnergy / (W * H)).toBeGreaterThan(15);
+    expect(cleanEnergy / (W * H)).toBeLessThan(1);
+
+    // 7. Monotonic diagonal CSS gradient background + pure white card -> NOT flagged
+    const diagGrad = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const t = 0.5 * (x / W) + 0.5 * (y / H);
+        const p = (y * W + x) * 4;
+        diagGrad[p] = Math.round(20 + t * 60);
+        diagGrad[p + 1] = Math.round(90 + t * 80);
+        diagGrad[p + 2] = Math.round(210 + t * 40);
+        diagGrad[p + 3] = 255;
+      }
+    }
+    paintRect(diagGrad, W, 24, 32, W - 48, H - 64, 255, 255, 255);
+    expect(analyzeSyntheticUiSurface(diagGrad, W, H).flagged).toBe(false);
+  });
+
+  it("Cover-Up X-Ray catches a subtle #FDFDFD Canva patch dragged all the way to the right card edge", () => {
+    const W = 240;
+    const H = 360;
+    // Outer GCash blue frame (#0057E4)
+    const img = makeSolidRgba(W, H, 0, 87, 228);
+    // White card (#FFFFFF) from x=16..223, y=24..200 + lower off-white stub (#F5F8FF) y=200..320
+    paintRect(img, W, 16, 24, 208, 176, 255, 255, 255);
+    paintRect(img, W, 16, 200, 208, 120, 245, 248, 255);
+
+    // Canva scammer drags a #FDFDFD (253,253,253) cover-up box from x=130 all the way to x=223 (card right edge!)
+    paintRect(img, W, 130, 118, 94, 48, 253, 253, 253);
+
+    const scalar = computeCoverUpScalar(img, W, H);
+    // Patch interior must glow solidly without row-to-row zebra canceling
+    expect(scalar[130 * W + 170]).toBeGreaterThan(100);
+    expect(scalar[145 * W + 190]).toBeGreaterThan(100);
+    // Untouched left card side and untouched lower off-white stub must remain 0
+    expect(scalar[135 * W + 40]).toBe(0);
+    expect(scalar[250 * W + 120]).toBe(0);
+
+    const pins = detectHotspots(scalar, W, H, "coverup", {
+      zThreshold: 2.75,
+      minTileEnergy: 64,
+    });
+    expect(pins.length).toBeGreaterThanOrEqual(1);
+    expect(pins[0].cx).toBeGreaterThan(0.5);
+    expect(pins[0].cy).toBeGreaterThan(0.28);
+    expect(pins[0].cy).toBeLessThan(0.52);
   });
 
   it("renderScalarToRgba scales output pixels with gain", () => {

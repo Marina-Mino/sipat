@@ -31,8 +31,11 @@ export interface SyntheticUiReport {
   checked: boolean;
   sampledFlatBlocks: number;
   noisyBlockRatio: number;
+  mottledBlockRatio: number;
   meanHighPass: number;
   meanChromaJitter: number;
+  meanBlockOscillation: number;
+  detectionMode: "none" | "high-grain" | "dc-mottling";
   flagged: boolean;
 }
 
