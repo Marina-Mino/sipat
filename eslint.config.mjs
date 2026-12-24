@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored self-hosted Tesseract.js worker & Emscripten WASM bundles:
+    "public/tesseract/**",
   ]),
 ]);
 

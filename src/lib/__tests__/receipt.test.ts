@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   auditTypographyBaselines,
@@ -485,5 +487,31 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     expect(res.isReceipt).toBe(true);
     expect(res.dateText).toBe("Dec 11,2026 1:26 PM");
     expect(res.findings).toEqual([]);
+  });
+
+  it("bundles all self-hosted offline Tesseract.js v7 LSTM assets in public/tesseract/", () => {
+    const tesseractRoot = path.resolve(process.cwd(), "public/tesseract");
+    const requiredAssets = [
+      "worker.min.js",
+      "core/tesseract-core-lstm.wasm.js",
+      "core/tesseract-core-simd-lstm.wasm.js",
+      "core/tesseract-core-relaxedsimd-lstm.wasm.js",
+      "lang/eng.traineddata.gz",
+    ];
+
+    for (const rel of requiredAssets) {
+      const fullPath = path.join(tesseractRoot, rel);
+      expect(fs.existsSync(fullPath), `Missing offline OCR asset: ${rel}`).toBe(
+        true
+      );
+      expect(fs.statSync(fullPath).size).toBeGreaterThan(10_000);
+    }
+
+    const langHeader = fs.readFileSync(
+      path.join(tesseractRoot, "lang/eng.traineddata.gz")
+    );
+    // Verify gzip magic bytes (0x1f 0x8b) so browser gunzip succeeds offline
+    expect(langHeader[0]).toBe(0x1f);
+    expect(langHeader[1]).toBe(0x8b);
   });
 });

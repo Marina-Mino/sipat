@@ -8,9 +8,19 @@ let jobQueue: Promise<unknown> = Promise.resolve();
 async function getWorker(): Promise<TesseractWorker> {
   if (!workerPromise) {
     workerPromise = (async () => {
-      const { createWorker } = await import("tesseract.js");
-      return createWorker("eng");
-    })();
+      const { createWorker, OEM } = await import("tesseract.js");
+      return createWorker("eng", OEM.LSTM_ONLY, {
+        workerPath: "./tesseract/worker.min.js",
+        corePath: "./tesseract/core",
+        langPath: "./tesseract/lang",
+        workerBlobURL: false,
+        gzip: true,
+      });
+    })().catch((err) => {
+      // Allow subsequent scans to retry if worker initialization fails
+      workerPromise = null;
+      throw err;
+    });
   }
   return workerPromise;
 }
