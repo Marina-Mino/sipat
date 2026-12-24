@@ -124,8 +124,13 @@ function detectFlavor(fullText: string): {
   };
 }
 
-const MONTH_SPLIT_RE =
-  /(?:\b\d{1,2}\s+)?\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\b/i;
+const EXACT_MONTH_TOKEN =
+  "(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)";
+
+const MONTH_SPLIT_RE = new RegExp(
+  `(?:\\b\\d{1,2}\\s+)?\\b${EXACT_MONTH_TOKEN}\\.?\\b`,
+  "i"
+);
 
 function parseRefNumber(lines: OcrLine[]): {
   refNo: string | null;
@@ -175,17 +180,24 @@ function parseDateLine(lines: OcrLine[]): {
   isInvalidCalendar: boolean;
   bbox: OcrBbox | null;
 } {
-  // Month-first: "Dec 11, 2026 10:36 AM"
-  const monthFirstRe =
-    /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})(?:[\s,]+(\d{1,2}:\d{2}(?:\s*[AP]M)?))?/i;
+  // Month-first: "Dec 11, 2026 10:36 AM" or tight OCR "Dec 11,2026 1:26 PM"
+  const monthFirstRe = new RegExp(
+    `\\b(${EXACT_MONTH_TOKEN})\\.?\\s+(\\d{1,2})(?:\\s*,\\s*|\\s+)((?:19|20)\\d{2})\\b(?:[\\s,]+(\\d{1,2}:\\d{2}(?:\\s*[AP]M)?))?`,
+    "i"
+  );
   // Day-first: "11 Dec 2026 10:36 AM" (used by BPI / Maya / some Android locales)
-  const dayFirstRe =
-    /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{4})(?:[\s,]+(\d{1,2}:\d{2}(?:\s*[AP]M)?))?/i;
+  const dayFirstRe = new RegExp(
+    `\\b(\\d{1,2})\\s+(${EXACT_MONTH_TOKEN})\\.?(?:\\s*,\\s*|\\s+)((?:19|20)\\d{2})\\b(?:[\\s,]+(\\d{1,2}:\\d{2}(?:\\s*[AP]M)?))?`,
+    "i"
+  );
   // ISO numeric date: "2026-12-11 10:36" (used by BDO / BPI / SeaBank / GoTyme)
   const isoDateRe =
-    /\b(20\d{2})-(0?[1-9]|1[0-2]|1[3-9]|[2-9]\d)-(\d{1,2})(?:[\sT]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?))?/;
+    /\b((?:19|20)\d{2})-(0?[1-9]|1[0-2]|1[3-9]|[2-9]\d)-(\d{1,2})\b(?:[\sT]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?))?/;
 
   for (const line of lines) {
+    // Never parse masked phone number rows (+63 9•••••2447) as receipt timestamps
+    if (/\+63\b|\b09\d{2}[\s.-]*\d{3}/.test(line.text)) continue;
+
     const m1 = line.text.match(monthFirstRe);
     if (m1) {
       const dateText = m1[0].trim();

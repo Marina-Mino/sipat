@@ -470,4 +470,20 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     }
     expect(measureInkGlyphDrift(rgba, W, H, bbox, "m8a4902p")).toBeNull();
   });
+
+  it("red-team: parseDateLine ignores garbled +63 phone numbers and Filipino names with month prefixes while parsing tight OCR commas", () => {
+    const ocr = makeOcr([
+      "Express Send",
+      "63 MARIA 2026",
+      "+63 Decee 02447",
+      "Sent via GCash",
+      "Amount 608.00",
+      "Total Amount Sent ₱608.00",
+      "Ref No. 0048 285 526234 Dec 11,2026 1:26 PM",
+    ]);
+    const res = auditReceiptText(ocr, 720, 1599, Date.parse("2026-12-24T00:00:00Z"));
+    expect(res.isReceipt).toBe(true);
+    expect(res.dateText).toBe("Dec 11,2026 1:26 PM");
+    expect(res.findings).toEqual([]);
+  });
 });

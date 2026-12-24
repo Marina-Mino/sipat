@@ -40,8 +40,8 @@ export function runLocalOcr(
     const start = performance.now();
     const worker = await getWorker();
 
-    // Upscale narrow mobile screenshots 2x for crisp digit recognition (per Tesseract docs)
-    const scale = sourceCanvas.width < 720 ? 2 : 1;
+    // Upscale narrow mobile screenshots (<= 720px) 2x for crisp digit recognition (per Tesseract docs)
+    const scale = sourceCanvas.width <= 720 ? 2 : 1;
     let targetCanvas: HTMLCanvasElement = sourceCanvas;
     if (scale > 1) {
       const up = document.createElement("canvas");

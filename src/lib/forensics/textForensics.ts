@@ -300,12 +300,14 @@ export function detectTextSpliceHotspots(
     // Skip intentional neutral-charcoal label + vivid dark brand-accent value (BDO blue, BPI red, Maya green)
     const isBrandAccentValue = L.sat <= 25 && R.sat >= 75;
 
-    // On heavily recompressed JPEGs (<= Q76) or thin-vs-bold stroke pairs on lossy JPEG,
-    // 4:2:0 chroma subsampling crushes chroma in thin labels while preserving it in bold totals
-    // along the exact same hue vector -> never flag same-hue thin-stroke attenuation as tampering.
+    // On lossy JPEGs where one column has much thinner strokes than the other (heightRatio > 1.25),
+    // 4:2:0 chroma subsampling attenuates saturation in the thinner strokes along the SAME hue vector
+    // (empirically up to chromaDist ~7.5 at Q79 and ~16.1 even after triple misaligned Q72 recompression).
+    // Raise the required delta for same-hue thin-vs-bold pairs rather than dropping the check outright,
+    // so genuine lighter/brighter editor-ink splices (chromaDist >= 18-21, rgbDist >= 23-28) are still caught!
     const isLowQualityLossy =
       !isNonJpeg && jpegQuality !== null && jpegQuality <= 76;
-    let isSubsampledThinStroke = false;
+    let isSameHueThinAtten = false;
     if (!isNonJpeg && heightRatio > 1.25) {
       const magL = Math.hypot(L.cR, L.cG, L.cB);
       const magR = Math.hypot(R.cR, R.cG, R.cB);
@@ -315,20 +317,35 @@ export function detectTextSpliceHotspots(
           : 0;
       const thinSat = L.hInk <= R.hInk ? L.sat : R.sat;
       const thickSat = L.hInk <= R.hInk ? R.sat : L.sat;
-      if ((cosSim >= 0.88 && thinSat < thickSat) || width <= 780) {
-        isSubsampledThinStroke = true;
+      if (cosSim >= 0.88 && thinSat < thickSat) {
+        isSameHueThinAtten = true;
       }
     }
 
-    const tightThreshold = isNonJpeg || heightRatio <= 1.25;
+    let minChromaDist: number;
+    let minRgbDist: number;
+    if (isNonJpeg || heightRatio <= 1.25) {
+      minChromaDist = isLowQualityLossy ? 11.5 : 9.0;
+      minRgbDist = isLowQualityLossy ? 14.0 : 11.0;
+    } else if (isLowQualityLossy || width <= 780) {
+      // Heavy multi-hop Q<=76 or narrow <=780px lossy JPEG with mismatched stroke sizes
+      minChromaDist = isSameHueThinAtten ? 20.5 : 16.0;
+      minRgbDist = isSameHueThinAtten ? 28.0 : 20.0;
+    } else if (isSameHueThinAtten) {
+      // Standard chat JPEG (Q>=77, w>780) same-hue thin-vs-bold pair (2.4x above real Messenger max)
+      minChromaDist = 18.0;
+      minRgbDist = 23.0;
+    } else {
+      // Lossy thin-vs-bold pair with shifted hue or darker/desaturated thick splice (#000000 over navy)
+      minChromaDist = 13.0;
+      minRgbDist = 14.5;
+    }
+
     const inkHit =
       bothDark &&
       !isBrandAccentValue &&
-      !isLowQualityLossy &&
-      !isSubsampledThinStroke &&
-      (tightThreshold
-        ? chromaDist >= 9.0 && rgbDist >= 11.0
-        : chromaDist >= 13.0 && rgbDist >= 14.5);
+      chromaDist >= minChromaDist &&
+      rgbDist >= minRgbDist;
 
     if (!haloHit && !inkHit) continue;
 

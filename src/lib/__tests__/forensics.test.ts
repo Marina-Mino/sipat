@@ -454,7 +454,22 @@ describe("pixel forensics engine", () => {
       })
     ).toEqual([]);
 
-    // 3. Off-white bank card (#F5F8FF) with lower-card Total at y=68% spliced in pure black over navy -> CAUGHT
+    // 3. Messenger-compressed Q79 same-hue brighter-navy splice (e.g. Canva/pasted #102B58 vs native #0C1D35) -> CAUGHT
+    const W920 = 920;
+    const H1200 = 1200;
+    const q79ShadeSplice = makeSolidRgba(W920, H1200, 255, 255, 255);
+    for (let dx = 0; dx < 220; dx += 36) {
+      paintRect(q79ShadeSplice, W920, 80 + dx, 480, 18, 25, 12, 29, 53);
+      paintRect(q79ShadeSplice, W920, 600 + dx, 470, 22, 45, 16, 43, 88);
+    }
+    const q79Pins = detectTextSpliceHotspots(q79ShadeSplice, W920, H1200, {
+      isNonJpeg: false,
+      jpegEstimatedQuality: 79,
+    });
+    expect(q79Pins.length).toBe(1);
+    expect(q79Pins[0].label).toBe("Ink color mismatch");
+
+    // 4. Off-white bank card (#F5F8FF) with lower-card Total at y=68% spliced in pure black over navy -> CAUGHT
     const offWhiteSplice = makeSolidRgba(W, H, 245, 248, 255);
     for (let dx = 0; dx < 90; dx += 18) {
       paintRect(offWhiteSplice, W, 42 + dx, 430, 10, 22, 10, 39, 87);
