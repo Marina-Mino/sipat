@@ -29,7 +29,10 @@ const KNOWN_AI_GENERATORS: { name: string; pattern: RegExp }[] = [
     pattern:
       /made\s+with\s+google\s+ai|\bgoogle\s+(?:ai|imagen|gemini)\b|\bimagen[\s_-]*\d|\bgemini[\s_-]*\d|\bnano\s*banana\b|google\.com\/ai/i,
   },
-  { name: "Adobe Firefly", pattern: /adobe\s+firefly|\bfirefly\b/i },
+  {
+    name: "Adobe Firefly",
+    pattern: /adobe\s+firefly|\bfirefly[\s._-]*(?:ai|image|v?\d)/i,
+  },
   {
     name: "Microsoft Designer",
     pattern: /microsoft\s+designer|bing\s+image\s+creator|designer\.microsoft/i,
@@ -43,9 +46,12 @@ const KNOWN_AI_GENERATORS: { name: string; pattern: RegExp }[] = [
   },
   {
     name: "xAI / Grok",
-    pattern: /\bx\.ai\b|\bxai\b|\bgrok\s+(?:imagine|image|ai|\d)/i,
+    pattern: /\bx\.ai\b|\bxai\s+(?:grok|image|inc|llc)\b|\bgrok\s+(?:imagine|image|ai|\d)/i,
   },
-  { name: "Recraft", pattern: /\brecraft\b/i },
+  {
+    name: "Recraft",
+    pattern: /recraft\.ai|\brecraft[\s._-]*(?:ai|v?\d)/i,
+  },
   {
     name: "Stability AI",
     pattern: /stability\.ai|stability\s+ai|stable\s+diffusion/i,

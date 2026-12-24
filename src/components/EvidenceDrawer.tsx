@@ -320,41 +320,45 @@ export function EvidenceDrawer({
                 </p>
               )}
 
-              {metadata.binary.editorHits.length > 0 ? (
-                metadata.binary.editorHits.map((hit, idx) => (
-                  <p
-                    key={`${hit.editor}-${idx}`}
-                    className="text-[13px] font-medium text-[var(--text-primary)] leading-snug"
-                  >
-                    {t.metadataEditorHit(hit.editor, hit.source)}
-                  </p>
-                ))
-              ) : metadata.findings.some(
+              {metadata.binary.editorHits.map((hit, idx) => (
+                <p
+                  key={`${hit.editor}-${idx}`}
+                  className="text-[13px] font-medium text-[var(--text-primary)] leading-snug"
+                >
+                  {t.metadataEditorHit(hit.editor, hit.source)}
+                </p>
+              ))}
+
+              {metadata.findings
+                .filter(
                   (f) =>
                     (f.severity === "high" || f.severity === "medium") &&
                     f.code !== "AI_GENERATED_PROVENANCE" &&
-                    f.code !== "AI_EDITED_PROVENANCE"
-                ) ? (
-                metadata.findings
-                  .filter(
-                    (f) =>
-                      (f.severity === "high" || f.severity === "medium") &&
-                      f.code !== "AI_GENERATED_PROVENANCE" &&
-                      f.code !== "AI_EDITED_PROVENANCE"
-                  )
-                  .map((finding) => (
-                    <p
-                      key={finding.id}
-                      className="text-[13px] font-medium text-[var(--text-primary)] leading-snug"
-                    >
-                      {finding.detail}
-                    </p>
-                  ))
-              ) : !isAiFlagged ? (
-                <p className="text-[13px] text-[var(--text-secondary)]">
-                  {t.metadataClean}
-                </p>
-              ) : null}
+                    f.code !== "AI_EDITED_PROVENANCE" &&
+                    f.code !== "EDITOR_SIGNATURE"
+                )
+                .map((finding) => (
+                  <p
+                    key={finding.id}
+                    className="text-[13px] font-medium text-[var(--text-primary)] leading-snug"
+                  >
+                    {finding.detail}
+                  </p>
+                ))}
+
+              {!isAiFlagged &&
+                metadata.binary.editorHits.length === 0 &&
+                !metadata.findings.some(
+                  (f) =>
+                    (f.severity === "high" || f.severity === "medium") &&
+                    f.code !== "AI_GENERATED_PROVENANCE" &&
+                    f.code !== "AI_EDITED_PROVENANCE" &&
+                    f.code !== "EDITOR_SIGNATURE"
+                ) && (
+                  <p className="text-[13px] text-[var(--text-secondary)]">
+                    {t.metadataClean}
+                  </p>
+                )}
 
               {metadata.findings
                 .filter(
@@ -526,7 +530,9 @@ export function EvidenceDrawer({
                         style={{ color: "var(--signal-alert)" }}
                       >
                         {finding.code === "INVALID_REF_FORMAT"
-                          ? t.receiptBadRef(receipt.refNo ?? "")
+                          ? finding.id === "receipt-ref-placeholder"
+                            ? finding.detail
+                            : t.receiptBadRef(receipt.refNo ?? "")
                           : finding.code === "NON_MOBILE_CHROME_ASPECT"
                             ? finding.detail
                             : t.receiptBadDate(receipt.dateText ?? "")}

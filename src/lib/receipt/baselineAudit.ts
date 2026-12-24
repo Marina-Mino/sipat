@@ -138,12 +138,17 @@ export function measureInkGlyphDrift(
 
   if (shifted.length === 0) {
     // Secondary AI typography check: detect unnatural per-digit height warping
-    // across a uniform numeric string (e.g. AI-hallucinated 13-digit Ref No.).
-    // Excludes trailing 2 decimal cents so styled smaller ".00" never false-positives.
-    const bodyGlyphs = /\.\d{2}$/.test(tokenText.trim())
+    // across a uniform purely-numeric string (e.g. AI-hallucinated 13-digit Ref No.).
+    // Strictly skips alphanumeric Ref IDs with mixed-case letters (x-height != cap height)
+    // and excludes trailing 2 decimal cents so styled smaller ".00" never false-positives.
+    const trimmedTok = tokenText.trim();
+    const isPurelyNumericToken =
+      /^(?:(?:PHP|Php|₱|£|¥|€|[PFEBR])\s*)?[\d,.\s-]+$/.test(trimmedTok) &&
+      !/[a-z]/.test(trimmedTok.replace(/^(?:PHP|Php)/, ""));
+    const bodyGlyphs = /\.\d{2}$/.test(trimmedTok)
       ? fullGlyphs.slice(0, -2)
       : fullGlyphs;
-    if (bodyGlyphs.length >= 5) {
+    if (isPurelyNumericToken && bodyGlyphs.length >= 5) {
       const bodyMedH = median(bodyGlyphs.map((g) => g.height));
       const minH = Math.min(...bodyGlyphs.map((g) => g.height));
       const maxH = Math.max(...bodyGlyphs.map((g) => g.height));
@@ -278,6 +283,9 @@ function isNonFinancialNumericToken(text: string): boolean {
   if (/[•*+%]/.test(trimmed)) return true;
   if (/^\d{1,2}:\d{2}/.test(trimmed)) return true;
   if (/^20\d{2}$/.test(trimmed)) return true;
+  if (/^\d{4}[/-]\d{1,2}[/-]\d{1,2}$/.test(trimmed) || /^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(trimmed)) {
+    return true;
+  }
   // Unit-suffixed measurements like "279g", "5G", "12MB", "459g" (lowercase descenders like 'g' misread as '9')
   if (/\d+[a-zA-Z]{1,3}$/.test(trimmed) && !/^(?:PHP|Php|₱)/i.test(trimmed)) {
     return true;

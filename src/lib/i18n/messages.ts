@@ -143,7 +143,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     receiptNotDetected: "No PH e-wallet receipt layout detected",
     receiptClean: "Amount, fee, total, and ref format match",
     receiptMismatch: (amt, total) => `Amount (${amt}) ≠ Total (${total})`,
-    receiptBadRef: (ref) => `Unusual GCash Ref No. (${ref})`,
+    receiptBadRef: (ref) => `Unusual Ref No. (${ref})`,
     receiptBadDate: (dt) => `Suspicious receipt date (${dt})`,
     baselineClean: "Digits aligned on shared baseline",
     baselineDrift: (px, token) =>

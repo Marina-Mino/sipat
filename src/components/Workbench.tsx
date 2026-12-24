@@ -32,7 +32,7 @@ import { LiveForgeModal } from "./LiveForgeModal";
 import { ProofPreviewModal } from "./ProofPreviewModal";
 import { TopBar, type ThemeMode } from "./TopBar";
 
-const MAX_ANALYSIS_DIM = 2800;
+const MAX_ANALYSIS_DIM = 3840;
 
 function decodeBlobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
   return new Promise((resolve, reject) => {
@@ -507,7 +507,11 @@ export function Workbench() {
       dragDepthRef.current = 0;
       setIsDraggingFile(false);
       const file = e.dataTransfer?.files?.[0];
-      if (file && file.type.startsWith("image/")) {
+      if (
+        file &&
+        (file.type.startsWith("image/") ||
+          /\.(png|jpe?g|webp)$/i.test(file.name))
+      ) {
         void handleUploadFile(file);
       }
     };
@@ -533,14 +537,17 @@ export function Workbench() {
       const top = hotspots[0];
       items.push({
         severity: top.severity,
-        text: `${t.hotspotsFound(hotspots.length)} (${t.lenses[top.lens].label} z=${top.zScore.toFixed(1)})`,
+        text: `${t.hotspotsFound(hotspots.length)} (${top.label ?? t.lenses[top.lens].label} z=${top.zScore.toFixed(1)})`,
       });
     }
 
     if (syntheticUi?.flagged) {
       items.push({
         severity: "medium",
-        text: t.syntheticUiFlag(Math.round(syntheticUi.noisyBlockRatio * 100)),
+        text:
+          syntheticUi.detectionMode === "dc-mottling"
+            ? t.syntheticUiMottleFlag(Math.round(syntheticUi.mottledBlockRatio * 100))
+            : t.syntheticUiFlag(Math.round(syntheticUi.noisyBlockRatio * 100)),
       });
     }
 
@@ -575,6 +582,21 @@ export function Workbench() {
           text: `Extension mismatch: file bytes are ${metadata.binary.format}`,
         });
       }
+      for (const f of metadata.findings) {
+        if (
+          (f.severity === "high" || f.severity === "medium") &&
+          f.code !== "AI_GENERATED_PROVENANCE" &&
+          f.code !== "AI_EDITED_PROVENANCE" &&
+          f.code !== "EDITOR_SIGNATURE" &&
+          f.code !== "PHOTOSHOP_MARKER" &&
+          f.code !== "EXTENSION_MISMATCH"
+        ) {
+          items.push({
+            severity: f.severity,
+            text: f.detail,
+          });
+        }
+      }
     }
 
     if (receipt?.isReceipt) {
@@ -590,7 +612,15 @@ export function Workbench() {
         } else if (f.code === "INVALID_REF_FORMAT") {
           items.push({
             severity: "medium",
-            text: t.receiptBadRef(receipt.refNo ?? ""),
+            text:
+              f.id === "receipt-ref-placeholder"
+                ? f.detail
+                : t.receiptBadRef(receipt.refNo ?? ""),
+          });
+        } else if (f.code === "NON_MOBILE_CHROME_ASPECT") {
+          items.push({
+            severity: "medium",
+            text: f.detail,
           });
         } else {
           items.push({
@@ -627,7 +657,9 @@ export function Workbench() {
       w: h.w,
       h: h.h,
       severity: h.severity,
-      label: `${t.lenses[h.lens].label} outlier (z=${h.zScore.toFixed(1)})`,
+      label: h.label
+        ? `${h.label} (z=${h.zScore.toFixed(1)})`
+        : `${t.lenses[h.lens].label} outlier (z=${h.zScore.toFixed(1)})`,
       recommendedLens: h.lens,
     }));
 

@@ -78,24 +78,28 @@ function detectFlavor(fullText: string): {
   flavor: ReceiptFlavor;
 } {
   const lower = fullText.toLowerCase();
-  const hasGcash =
-    lower.includes("gcash") ||
+
+  // Explicit GCash sender-app phrasing takes priority when the receipt is FROM GCash
+  const hasExplicitGcashSender =
+    lower.includes("sent via gcash") ||
     lower.includes("express send") ||
     lower.includes("total amount sent") ||
-    (lower.includes("send money") && lower.includes("ref"));
-  if (hasGcash) return { isReceipt: true, flavor: "gcash" };
+    /\bgcash\s+(?:express|receipt|send\s+money)\b/i.test(fullText);
+  if (hasExplicitGcashSender) return { isReceipt: true, flavor: "gcash" };
 
+  // Check explicit non-GCash sender apps BEFORE generic "gcash" substring so a Maya/SeaBank/BPI
+  // InstaPay transfer sent *to* a GCash account is never misclassified as a GCash Express Send receipt
   const hasMaya =
-    lower.includes("maya") ||
-    lower.includes("paymaya") ||
-    (lower.includes("reference id") && (lower.includes("php") || fullText.includes("₱")));
+    /\b(?:maya|paymaya)\b/i.test(fullText) ||
+    (lower.includes("reference id") &&
+      !lower.includes("gcash") &&
+      (lower.includes("php") || fullText.includes("₱")));
   if (hasMaya) return { isReceipt: true, flavor: "maya" };
 
   const hasPhBankBrand =
-    /\b(?:gotyme|seabank|maribank|bdo|bpi|unionbank|metrobank|instapay|pesonet|qr\s*ph|shopeepay|grabpay)\b/i.test(
+    /\b(?:gotyme|seabank|maribank|bdo|bpi|unionbank|metrobank|landbank|chinabank|rcbc|instapay|pesonet|qr\s*ph|shopeepay|grabpay)\b/i.test(
       fullText
     );
-
   const genericReceiptSignals = [
     /\btotal\b/i.test(fullText),
     /\bamount\b/i.test(fullText),
@@ -103,8 +107,19 @@ function detectFlavor(fullText: string): {
     /\bphp\b|₱|\d+\.\d{2}/i.test(fullText),
   ].filter(Boolean).length;
 
+  if (hasPhBankBrand && genericReceiptSignals >= 2) {
+    return { isReceipt: true, flavor: "generic" };
+  }
+
+  if (
+    lower.includes("gcash") ||
+    (lower.includes("send money") && lower.includes("ref"))
+  ) {
+    return { isReceipt: true, flavor: "gcash" };
+  }
+
   return {
-    isReceipt: genericReceiptSignals >= 3 || (hasPhBankBrand && genericReceiptSignals >= 2),
+    isReceipt: genericReceiptSignals >= 3,
     flavor: "generic",
   };
 }
@@ -166,6 +181,9 @@ function parseDateLine(lines: OcrLine[]): {
   // Day-first: "11 Dec 2026 10:36 AM" (used by BPI / Maya / some Android locales)
   const dayFirstRe =
     /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{4})(?:[\s,]+(\d{1,2}:\d{2}(?:\s*[AP]M)?))?/i;
+  // ISO numeric date: "2026-12-11 10:36" (used by BDO / BPI / SeaBank / GoTyme)
+  const isoDateRe =
+    /\b(20\d{2})-(0?[1-9]|1[0-2]|1[3-9]|[2-9]\d)-(\d{1,2})(?:[\sT]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?))?/;
 
   for (const line of lines) {
     const m1 = line.text.match(monthFirstRe);
@@ -196,6 +214,30 @@ function parseDateLine(lines: OcrLine[]): {
         Number.isNaN(parsed.getTime()) ||
         parsed.getDate() !== day ||
         parsed.getFullYear() !== year;
+      return {
+        dateText,
+        parsed: isInvalidCalendar ? null : parsed,
+        isInvalidCalendar,
+        bbox: line.bbox,
+      };
+    }
+
+    const m3 = line.text.match(isoDateRe);
+    if (m3) {
+      const dateText = m3[0].trim();
+      const year = Number.parseInt(m3[1], 10);
+      const month = Number.parseInt(m3[2], 10);
+      const day = Number.parseInt(m3[3], 10);
+      const parsed = new Date(year, month - 1, day);
+      const isInvalidCalendar =
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31 ||
+        Number.isNaN(parsed.getTime()) ||
+        parsed.getFullYear() !== year ||
+        parsed.getMonth() !== month - 1 ||
+        parsed.getDate() !== day;
       return {
         dateText,
         parsed: isInvalidCalendar ? null : parsed,
@@ -272,7 +314,21 @@ export function auditReceiptText(
         fee = 0;
       } else {
         const val = parsePesoNumber(line.text, true);
-        if (val !== null) fee = val;
+        if (val !== null) {
+          fee = val;
+        } else if (
+          ocr.lines[i + 1] &&
+          !NON_TX_AMOUNT_LINE_RE.test(ocr.lines[i + 1].text) &&
+          !/\btotal\b|\bamount\b|\bref/i.test(ocr.lines[i + 1].text)
+        ) {
+          const nextLower = ocr.lines[i + 1].text.toLowerCase();
+          if (/\bfree\b|\bno\s+fee\b/i.test(nextLower)) {
+            fee = 0;
+          } else {
+            const nextVal = parsePesoNumber(ocr.lines[i + 1].text, true);
+            if (nextVal !== null) fee = nextVal;
+          }
+        }
       }
       continue;
     }
@@ -413,8 +469,10 @@ export function auditReceiptText(
   // (confirming an uncropped screen capture, NOT a cropped receipt), real smartphones
   // never render full-bleed A4/desktop aspect ratios (w/h >= 0.64; phones are 0.42-0.58).
   const hasFullScreenMobileChrome =
-    /\b(?:express\s+send|send\s+money)\b/i.test(ocr.text) &&
-    /\bdownload\b/i.test(ocr.text) &&
+    /\b(?:express\s+send|send\s+money|transfer\s+(?:successful|complete)|payment\s+successful|transaction\s+successful)\b/i.test(
+      ocr.text
+    ) &&
+    /\b(?:download|save\s+(?:receipt|image))\b/i.test(ocr.text) &&
     /\bshare(?:\s+receipt)?\b/i.test(ocr.text);
   if (
     hasFullScreenMobileChrome &&

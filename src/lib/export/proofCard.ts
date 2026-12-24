@@ -771,6 +771,7 @@ export function renderProofCardCanvas(
   curY += 26;
 
   ctx.textAlign = "left";
+  let drewMetaFinding = false;
   if (isAiFlagged && aiProv) {
     ctx.fillStyle = pal.alertColor;
     ctx.font = '600 14px "Plus Jakarta Sans", system-ui, sans-serif';
@@ -781,19 +782,25 @@ export function renderProofCardCanvas(
       rx + 13,
       curY
     );
-    curY += 23;
-  } else if (input.metadata && input.metadata.binary.editorHits.length > 0) {
+    curY += 22;
+    drewMetaFinding = true;
+  }
+  if (input.metadata && input.metadata.binary.editorHits.length > 0) {
     const hit = input.metadata.binary.editorHits[0];
     ctx.fillStyle = pal.textPrimary;
-    ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = '500 14px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(t.metadataEditorHit(hit.editor, hit.source), rx + 13, curY);
-    curY += 23;
-  } else if (nonEditorAlert) {
+    curY += 22;
+    drewMetaFinding = true;
+  }
+  if (nonEditorAlert) {
     ctx.fillStyle = pal.textPrimary;
-    ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = '500 13.5px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(nonEditorAlert.detail, rx + 13, curY);
-    curY += 23;
-  } else {
+    curY += 22;
+    drewMetaFinding = true;
+  }
+  if (!drewMetaFinding) {
     ctx.fillStyle = pal.textSecondary;
     ctx.font = '400 14px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(t.metadataClean, rx + 13, curY);
@@ -888,7 +895,27 @@ export function renderProofCardCanvas(
       rowY += 28;
     }
 
-    curY += ledgerH + 22;
+    curY += ledgerH + 18;
+
+    const extraReceiptFindings = input.receipt.findings.filter(
+      (f) => f.code !== "AMOUNT_TOTAL_MISMATCH"
+    );
+    for (const finding of extraReceiptFindings.slice(0, 2)) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = pal.alertColor;
+      ctx.font = '500 13px "Plus Jakarta Sans", system-ui, sans-serif';
+      const label =
+        finding.code === "INVALID_REF_FORMAT"
+          ? finding.id === "receipt-ref-placeholder"
+            ? finding.detail
+            : t.receiptBadRef(input.receipt.refNo ?? "")
+          : finding.code === "NON_MOBILE_CHROME_ASPECT"
+            ? finding.detail
+            : t.receiptBadDate(input.receipt.dateText ?? "");
+      ctx.fillText(label, rx + 13, curY);
+      curY += 20;
+    }
+    curY += 4;
   } else {
     curY += 10;
     ctx.textAlign = "left";

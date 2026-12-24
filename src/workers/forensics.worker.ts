@@ -68,6 +68,7 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
       });
       const textPins = detectTextSpliceHotspots(orig, width, height, {
         isNonJpeg,
+        jpegEstimatedQuality,
       });
       const geomPins = detectCardOverflowHotspots(orig, width, height);
       const skipAutoEla =

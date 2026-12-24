@@ -97,59 +97,63 @@ export function detectCardOverflowHotspots(
   for (let y = yScan0; y < yScan1; y++) {
     const rowOff = y * width;
 
-    // Right wall contiguous spill (allowing up to 2px anti-aliased seam right at cardR)
+    // Measure right wall contiguous spill (allowing up to 2px anti-aliased seam right at cardR)
+    let rightReach = 0;
     if (
       isBrightCardWhite(rowOff, Math.min(width - 1, cardR)) ||
       isBrightCardWhite(rowOff, Math.min(width - 1, cardR + 1)) ||
       isBrightCardWhite(rowOff, Math.min(width - 1, cardR + 2))
     ) {
-      let reach = 0;
       let gaps = 0;
       for (let x = cardR + 1; x < width; x++) {
         if (isBrightCardWhite(rowOff, x)) {
-          reach = x - cardR;
+          rightReach = x - cardR;
           gaps = 0;
         } else {
           gaps++;
           if (gaps > 3) break;
         }
       }
-      if (reach >= minSpillPx) {
-        rightSpillRows++;
-        if (reach > rightMaxReach) rightMaxReach = reach;
-        if (y < rightMinY) rightMinY = y;
-        if (y > rightMaxY) rightMaxY = y;
-      }
     }
 
-    // Left wall contiguous spill
+    // Measure left wall contiguous spill
+    let leftReach = 0;
     if (
       isBrightCardWhite(rowOff, Math.max(0, cardL)) ||
       isBrightCardWhite(rowOff, Math.max(0, cardL - 1)) ||
       isBrightCardWhite(rowOff, Math.max(0, cardL - 2))
     ) {
-      let reach = 0;
       let gaps = 0;
       for (let x = cardL - 1; x >= 0; x--) {
         if (isBrightCardWhite(rowOff, x)) {
-          reach = cardL - x;
+          leftReach = cardL - x;
           gaps = 0;
         } else {
           gaps++;
           if (gaps > 3) break;
         }
       }
-      if (reach >= minSpillPx) {
-        leftSpillRows++;
-        if (reach > leftMaxReach) leftMaxReach = reach;
-        if (y < leftMinY) leftMinY = y;
-        if (y > leftMaxY) leftMaxY = y;
-      }
+    }
+
+    // Ignore symmetric full-width white sheets (sticky footers, bottom nav bars, modal sheets)
+    if (leftReach >= 6 && rightReach >= 6) continue;
+
+    if (rightReach >= minSpillPx && leftReach < 4) {
+      rightSpillRows++;
+      if (rightReach > rightMaxReach) rightMaxReach = rightReach;
+      if (y < rightMinY) rightMinY = y;
+      if (y > rightMaxY) rightMaxY = y;
+    } else if (leftReach >= minSpillPx && rightReach < 4) {
+      leftSpillRows++;
+      if (leftReach > leftMaxReach) leftMaxReach = leftReach;
+      if (y < leftMinY) leftMinY = y;
+      if (y > leftMaxY) leftMaxY = y;
     }
   }
 
+  const maxSpillSpanY = Math.max(40, Math.floor(height * 0.16));
   const pins: HotspotPin[] = [];
-  if (rightSpillRows >= 6) {
+  if (rightSpillRows >= 6 && rightMaxY - rightMinY + 1 <= maxSpillSpanY) {
     const x0 = Math.max(0, (cardR - 8) / width);
     const y0 = Math.max(0, (rightMinY - 10) / height);
     const w = Math.min(1 - x0, Math.max(0.06, (rightMaxReach + 16) / width));
@@ -170,7 +174,7 @@ export function detectCardOverflowHotspots(
     });
   }
 
-  if (leftSpillRows >= 6) {
+  if (leftSpillRows >= 6 && leftMaxY - leftMinY + 1 <= maxSpillSpanY) {
     const x0 = Math.max(0, (cardL - leftMaxReach - 8) / width);
     const y0 = Math.max(0, (leftMinY - 10) / height);
     const w = Math.min(1 - x0, Math.max(0.06, (leftMaxReach + 16) / width));

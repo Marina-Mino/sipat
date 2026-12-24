@@ -325,32 +325,69 @@ export function walkImageBinary(
           );
         }
       } else if (type === "iTXt" && length > 0) {
-        const raw = decodeTextLoose(bytes, dataStart, Math.min(length, 65_536));
-        const parts = raw.split("\0");
-        const key = (parts[0] ?? "iTXt").trim();
-        const value = parts.slice(1).join(" ").replace(/\s+/g, " ").trim();
-        if (value) {
-          textEntries.push({
-            source: "PNG iTXt",
-            key,
-            value: value.slice(0, 240),
-          });
-          preview = `${key}: ${value.slice(0, 64)}`;
-          scanEditorHits(`${key} ${value}`, "PNG iTXt", editorHits);
-          pushAiHit(
-            scanTextForAiProvenance(key, value, "PNG iTXt"),
-            aiProvenanceHits
-          );
+        // Spec layout: keyword\0 + compressionFlag (1B) + compressionMethod (1B) + langTag\0 + transKey\0 + text
+        let nullPos = -1;
+        for (let i = 0; i < length; i++) {
+          if (bytes[dataStart + i] === 0) {
+            nullPos = i;
+            break;
+          }
+        }
+        if (nullPos > 0 && nullPos + 2 < length) {
+          const key = decodeAscii(bytes, dataStart, nullPos).trim();
+          const compressionFlag = bytes[dataStart + nullPos + 1];
+          if (compressionFlag === 1) {
+            preview = `${key} (compressed ${length} bytes)`;
+          } else {
+            // Skip compressionFlag (1B), compressionMethod (1B), languageTag\0, translatedKeyword\0
+            let pos = nullPos + 3;
+            let nullsSkipped = 0;
+            while (pos < length && nullsSkipped < 2) {
+              if (bytes[dataStart + pos] === 0) nullsSkipped++;
+              pos++;
+            }
+            const textStart = pos < length ? dataStart + pos : dataStart + nullPos + 1;
+            const textLen = Math.min(dataStart + length - textStart, 65_536);
+            const value = decodeTextLoose(bytes, textStart, textLen)
+              .replace(/\0+/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (value) {
+              textEntries.push({
+                source: "PNG iTXt",
+                key,
+                value: value.slice(0, 240),
+              });
+              preview = `${key}: ${value.slice(0, 64)}`;
+              scanEditorHits(`${key} ${value}`, "PNG iTXt", editorHits);
+              pushAiHit(
+                scanTextForAiProvenance(key, value, "PNG iTXt"),
+                aiProvenanceHits
+              );
+            }
+          }
         }
       } else if (type === "eXIf" || type === "iCCP" || type === "zTXt") {
-        const snippet = decodeAscii(bytes, dataStart, Math.min(length, 4096)).trim();
         preview = `${length} bytes`;
-        scanEditorHits(snippet, `PNG ${type}`, editorHits);
-        if (type === "eXIf") {
-          pushAiHit(
-            scanTextForAiProvenance("EXIF", snippet, "PNG eXIf"),
-            aiProvenanceHits
-          );
+        if (type === "zTXt") {
+          // Only inspect the uncompressed keyword prefix before the null separator (bytes after are zlib)
+          let nullPos = -1;
+          for (let i = 0; i < Math.min(length, 80); i++) {
+            if (bytes[dataStart + i] === 0) {
+              nullPos = i;
+              break;
+            }
+          }
+          if (nullPos > 0) {
+            const key = decodeAscii(bytes, dataStart, nullPos).trim();
+            preview = `${key} (compressed ${length} bytes)`;
+            scanEditorHits(key, "PNG zTXt", editorHits);
+          }
+        } else {
+          // Structured EXIF text tags are parsed cleanly by exifr in metadata/index.ts;
+          // avoid scanning raw binary EXIF MakerNotes as AI provenance text.
+          const snippet = decodeAscii(bytes, dataStart, Math.min(length, 4096)).trim();
+          scanEditorHits(snippet, `PNG ${type}`, editorHits);
         }
       }
 
@@ -474,21 +511,25 @@ export function walkImageBinary(
           payloadStart,
           Math.min(payloadLen, 65_536)
         );
-        const isXmp = text.includes("adobe.com/xap") || text.includes("xmp");
+        const isXmp =
+          text.includes("adobe.com/xap") ||
+          text.includes("x:xmpmeta") ||
+          text.includes("<rdf:RDF");
         preview = text.startsWith("Exif")
           ? "EXIF payload"
           : isXmp
             ? "XMP XML payload"
             : `${payloadLen} bytes`;
         scanEditorHits(text, "JPEG APP1", editorHits);
-        pushAiHit(
-          scanTextForAiProvenance(
-            isXmp ? "XMP" : "EXIF",
-            text,
-            isXmp ? "XMP (JPEG APP1)" : "JPEG APP1"
-          ),
-          aiProvenanceHits
-        );
+        // Only scan XMP XML directly in the raw walker; structured EXIF tags
+        // (Software, Credit, UserComment, Description) are parsed cleanly by exifr
+        // in metadata/index.ts so raw binary camera MakerNotes never cause false hits.
+        if (isXmp) {
+          pushAiHit(
+            scanTextForAiProvenance("XMP", text, "XMP (JPEG APP1)"),
+            aiProvenanceHits
+          );
+        }
       } else if (marker === 0xeb) {
         // ISO/IEC 19566-5 JUMBF / C2PA APP11 framing: "JP" (2B) + En (2B) + Z (4B) + payload
         if (
@@ -616,14 +657,10 @@ export function walkImageBinary(
         const text = decodeTextLoose(
           bytes,
           dataStart,
-          Math.min(chunkSize, 65_536)
+          Math.min(chunkSize, 4096)
         );
         preview = `EXIF (${chunkSize} bytes)`;
         scanEditorHits(text, "WebP EXIF", editorHits);
-        pushAiHit(
-          scanTextForAiProvenance("EXIF", text, "WebP EXIF"),
-          aiProvenanceHits
-        );
       }
 
       segments.push({

@@ -67,6 +67,7 @@ export function analyzeSyntheticUiSurface(
   const isFlat = new Uint8Array(totalBlocks);
   const isNeutralCard = new Uint8Array(totalBlocks);
   const isLightPaper = new Uint8Array(totalBlocks);
+  const isDarkSurface = new Uint8Array(totalBlocks);
   const meanR = new Float32Array(totalBlocks);
   const meanG = new Float32Array(totalBlocks);
   const meanB = new Float32Array(totalBlocks);
@@ -127,6 +128,8 @@ export function analyzeSyntheticUiSurface(
       }
       if (my >= 180 && sp <= 22) {
         isLightPaper[bIdx] = 1;
+      } else if (my <= 60 && sp <= 18) {
+        isDarkSurface[bIdx] = 1;
       }
 
       // Inner 6x6 2D RGB Laplacian + chroma jitter (zero on flat fills & smooth CSS gradients)
@@ -183,8 +186,8 @@ export function analyzeSyntheticUiSurface(
   let neuHpSum = 0;
   let neuCjSum = 0;
 
-  // Track optical lighting falloff across all bright neutral blocks (>= 180)
-  // so shaded camera photos of printed receipts / screens are rejected cleanly
+  // Track optical lighting falloff across bright neutral blocks (>= 180) and
+  // dark-mode neutral blocks (<= 60) so shaded camera photos of paper OR dark screens are rejected cleanly
   let leftSum = 0;
   let leftCount = 0;
   let rightSum = 0;
@@ -193,6 +196,16 @@ export function analyzeSyntheticUiSurface(
   let topCount = 0;
   let bottomSum = 0;
   let bottomCount = 0;
+
+  let darkLeftSum = 0;
+  let darkLeftCount = 0;
+  let darkRightSum = 0;
+  let darkRightCount = 0;
+  let darkTopSum = 0;
+  let darkTopCount = 0;
+  let darkBottomSum = 0;
+  let darkBottomCount = 0;
+
   const midBx = bxCols * 0.5;
   const midBy = byRows * 0.5;
 
@@ -263,6 +276,22 @@ export function analyzeSyntheticUiSurface(
           bottomSum += yVal;
           bottomCount++;
         }
+      } else if (isDarkSurface[bIdx]) {
+        const yVal = meanY[bIdx];
+        if (bx < midBx) {
+          darkLeftSum += yVal;
+          darkLeftCount++;
+        } else {
+          darkRightSum += yVal;
+          darkRightCount++;
+        }
+        if (by < midBy) {
+          darkTopSum += yVal;
+          darkTopCount++;
+        } else {
+          darkBottomSum += yVal;
+          darkBottomCount++;
+        }
       }
 
       if (isNeutralCard[bIdx]) {
@@ -305,24 +334,51 @@ export function analyzeSyntheticUiSurface(
     };
   }
 
-  // Reject EXIF-stripped camera photos of paper/screens showing directional optical shading
+  // Reject EXIF-stripped camera photos of light paper OR dark-mode screens showing directional optical shading
   // (digital & AI UI receipts are horizontally symmetric: hgrad <= 0.5, and at most two-tone vertically: vgrad <= 9)
-  if (leftCount >= 8 && rightCount >= 8) {
-    const lateralGradient = Math.abs(leftSum / leftCount - rightSum / rightCount);
-    if (lateralGradient > 2.5) {
-      return {
-        ...EMPTY_REPORT,
-        sampledFlatBlocks: neuCount,
-      };
+  const lightTotal = leftCount + rightCount;
+  const darkTotal = darkLeftCount + darkRightCount;
+  if (lightTotal >= darkTotal) {
+    if (leftCount >= 8 && rightCount >= 8) {
+      const lateralGradient = Math.abs(leftSum / leftCount - rightSum / rightCount);
+      if (lateralGradient > 2.5) {
+        return {
+          ...EMPTY_REPORT,
+          sampledFlatBlocks: neuCount,
+        };
+      }
     }
-  }
-  if (topCount >= 8 && bottomCount >= 8) {
-    const verticalGradient = Math.abs(topSum / topCount - bottomSum / bottomCount);
-    if (verticalGradient > 12.5) {
-      return {
-        ...EMPTY_REPORT,
-        sampledFlatBlocks: neuCount,
-      };
+    if (topCount >= 8 && bottomCount >= 8) {
+      const verticalGradient = Math.abs(topSum / topCount - bottomSum / bottomCount);
+      if (verticalGradient > 12.5) {
+        return {
+          ...EMPTY_REPORT,
+          sampledFlatBlocks: neuCount,
+        };
+      }
+    }
+  } else {
+    if (darkLeftCount >= 8 && darkRightCount >= 8) {
+      const darkLateralGradient = Math.abs(
+        darkLeftSum / darkLeftCount - darkRightSum / darkRightCount
+      );
+      if (darkLateralGradient > 2.5) {
+        return {
+          ...EMPTY_REPORT,
+          sampledFlatBlocks: neuCount,
+        };
+      }
+    }
+    if (darkTopCount >= 8 && darkBottomCount >= 8) {
+      const darkVerticalGradient = Math.abs(
+        darkTopSum / darkTopCount - darkBottomSum / darkBottomCount
+      );
+      if (darkVerticalGradient > 12.5) {
+        return {
+          ...EMPTY_REPORT,
+          sampledFlatBlocks: neuCount,
+        };
+      }
     }
   }
 

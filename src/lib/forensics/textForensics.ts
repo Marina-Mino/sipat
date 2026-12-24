@@ -2,6 +2,7 @@ import type { HotspotPin } from "./types";
 
 export interface TextForensicsOptions {
   isNonJpeg?: boolean;
+  jpegEstimatedQuality?: number | null;
 }
 
 interface SideMetrics {
@@ -9,6 +10,7 @@ interface SideMetrics {
   inkG: number;
   inkB: number;
   lum: number;
+  sat: number;
   cR: number;
   cG: number;
   cB: number;
@@ -26,16 +28,17 @@ interface SideMetrics {
  * where Cover-Up X-Ray sees zero background delta and Receipt Math passes:
  *
  * 1. Bidirectional Perimeter-Normalized Chroma Halo Asymmetry:
- *    - Splicing JPEG digits onto a lossless PNG produces 6x-10x more near-white
- *      Cb/Cr ringing pixels per stroke edge than untouched PNG labels on the same row.
- *    - Typing crisp vector digits onto a JPEG receipt produces the inverse asymmetry
- *      (untouched JPEG labels carry heavy ringing while typed digits have ~0).
+ *    - Measures chroma ringing relative to each row's actual card background
+ *      (works on both `#FFFFFF` and off-white `#F5F8FF`/`#F8FAFC` bank cards).
+ *    - Splicing JPEG digits onto a lossless PNG produces 6x-10x more ringing
+ *      pixels per stroke edge than untouched PNG labels on the same row.
+ *    - Typing crisp vector digits onto a JPEG receipt produces the inverse asymmetry.
  * 2. Same-Row Dark-Ink Chromatic Discrepancy:
  *    - Compares darkest-25% core ink chromaticity `(R-Y, G-Y, B-Y)` when BOTH
- *      label and value use dark primary ink (`lum <= 72`), automatically ignoring
- *      intentional gray-label + black-value UIs (Maya, GoTyme, SeaBank, BPI) while
- *      catching spliced JPEG ink darkening and mismatched editor colors (`#000000`
- *      or wrong navy vs native brand navy) even after Messenger Q79 compression.
+ *      label and value use dark primary ink (`lum <= 72`), automatically ignoring:
+ *      (a) gray-label + dark-value UIs (Maya, GoTyme, SeaBank, BPI),
+ *      (b) neutral-charcoal label + vivid brand-accent value UIs (BDO blue, BPI red, Maya green),
+ *      (c) heavily recompressed low-Q chat JPEGs (<= Q76) and 4:2:0 thin-vs-bold stroke desaturation.
  */
 export function detectTextSpliceHotspots(
   rgba: Uint8ClampedArray,
@@ -45,9 +48,10 @@ export function detectTextSpliceHotspots(
 ): HotspotPin[] {
   if (width < 220 || height < 260) return [];
   const isNonJpeg = Boolean(options.isNonJpeg);
+  const jpegQuality = options.jpegEstimatedQuality ?? null;
 
-  const yStart = Math.floor(height * 0.18);
-  const yEnd = Math.floor(height * 0.64);
+  const yStart = Math.floor(height * 0.16);
+  const yEnd = Math.floor(height * 0.76);
   const scanH = yEnd - yStart;
   if (scanH < 30) return [];
 
@@ -111,7 +115,11 @@ export function detectTextSpliceHotspots(
     by1: number,
     xs0: number,
     xs1: number,
-    pad: number
+    pad: number,
+    bgR: number,
+    bgG: number,
+    bgB: number,
+    bgLum: number
   ): SideMetrics | null => {
     let ix0 = xs1;
     let ix1 = xs0;
@@ -181,12 +189,17 @@ export function detectTextSpliceHotspots(
     const inkG = sG / coreCount;
     const inkB = sB / coreCount;
     const lum = sL / coreCount;
+    const sat = Math.max(inkR, inkG, inkB) - Math.min(inkR, inkG, inkB);
 
-    // Count near-white chroma-tinted ringing halo pixels around the tight text bbox
+    // Count near-background chroma-tinted ringing halo pixels relative to this row's card background
     const py0 = Math.max(0, by0 - pad);
     const py1 = Math.min(height, by1 + pad);
     const px0 = Math.max(xs0, ix0 - pad);
     const px1 = Math.min(xs1, ix1 + pad);
+    const bgRg = bgR - bgG;
+    const bgBg = bgB - bgG;
+    const bgRb = bgR - bgB;
+    const nearBgFloor = Math.max(230, bgLum - 17);
     let chromaHalo = 0;
     for (let y = py0; y < py1; y++) {
       const rowOff = y * width;
@@ -196,9 +209,13 @@ export function detectTextSpliceHotspots(
         const g = rgba[p + 1];
         const b = rgba[p + 2];
         const lVal = 0.299 * r + 0.587 * g + 0.114 * b;
-        if (lVal >= 238) {
-          const sp = Math.max(r, g, b) - Math.min(r, g, b);
-          if (sp >= 3) chromaHalo++;
+        if (lVal >= nearBgFloor) {
+          const relSp = Math.max(
+            Math.abs(r - g - bgRg),
+            Math.abs(b - g - bgBg),
+            Math.abs(r - b - bgRb)
+          );
+          if (relSp >= 3) chromaHalo++;
         }
       }
     }
@@ -208,6 +225,7 @@ export function detectTextSpliceHotspots(
       inkG,
       inkB,
       lum,
+      sat,
       cR: inkR - lum,
       cG: inkG - lum,
       cB: inkB - lum,
@@ -221,11 +239,15 @@ export function detectTextSpliceHotspots(
   };
 
   for (const [by0, by1] of bands) {
-    // Confirm this band is a genuine two-column key-value row sitting on a bright pure-white card
+    // Confirm this band is a genuine two-column key-value row sitting on a uniform light card
     // (centered headlines / recipient names have ink inside the center gap -> skipped cleanly)
     let gapTotal = 0;
-    let gapWhite = 0;
+    let gapLight = 0;
     let gapDark = 0;
+    let bgRSum = 0;
+    let bgGSum = 0;
+    let bgBSum = 0;
+    let bgLumSum = 0;
     for (let y = by0; y < by1; y += 2) {
       const rowOff = y * width;
       for (let x = gapX0; x < gapX1; x += 3) {
@@ -236,17 +258,28 @@ export function detectTextSpliceHotspots(
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
         const sp = Math.max(r, g, b) - Math.min(r, g, b);
         gapTotal++;
-        if (lum >= 250 && sp <= 4) gapWhite++;
+        if (lum >= 240 && sp <= 12) {
+          gapLight++;
+          bgRSum += r;
+          bgGSum += g;
+          bgBSum += b;
+          bgLumSum += lum;
+        }
         if (lum < 170) gapDark++;
       }
     }
-    if (gapTotal === 0 || gapWhite / gapTotal < 0.85 || gapDark / gapTotal > 0.04) {
+    if (gapTotal === 0 || gapLight / gapTotal < 0.85 || gapDark / gapTotal > 0.04) {
       continue;
     }
 
+    const bgR = bgRSum / gapLight;
+    const bgG = bgGSum / gapLight;
+    const bgB = bgBSum / gapLight;
+    const bgLum = bgLumSum / gapLight;
+
     const pad = Math.max(6, Math.round((by1 - by0) * 0.35));
-    const L = measureSide(by0, by1, lx0, Math.floor(width * 0.5), pad);
-    const R = measureSide(by0, by1, Math.floor(width * 0.52), rx1, pad);
+    const L = measureSide(by0, by1, lx0, Math.floor(width * 0.5), pad, bgR, bgG, bgB, bgLum);
+    const R = measureSide(by0, by1, Math.floor(width * 0.52), rx1, pad, bgR, bgG, bgB, bgLum);
     if (!L || !R) continue;
 
     // Ensure the two columns are separated cleanly (not one continuous sentence)
@@ -263,9 +296,36 @@ export function detectTextSpliceHotspots(
     const rgbDist = Math.hypot(L.inkR - R.inkR, L.inkG - R.inkG, L.inkB - R.inkB);
     const chromaDist = Math.hypot(L.cR - R.cR, L.cG - R.cG, L.cB - R.cB);
     const heightRatio = Math.max(L.hInk, R.hInk) / Math.max(1, Math.min(L.hInk, R.hInk));
+
+    // Skip intentional neutral-charcoal label + vivid dark brand-accent value (BDO blue, BPI red, Maya green)
+    const isBrandAccentValue = L.sat <= 25 && R.sat >= 75;
+
+    // On heavily recompressed JPEGs (<= Q76) or thin-vs-bold stroke pairs on lossy JPEG,
+    // 4:2:0 chroma subsampling crushes chroma in thin labels while preserving it in bold totals
+    // along the exact same hue vector -> never flag same-hue thin-stroke attenuation as tampering.
+    const isLowQualityLossy =
+      !isNonJpeg && jpegQuality !== null && jpegQuality <= 76;
+    let isSubsampledThinStroke = false;
+    if (!isNonJpeg && heightRatio > 1.25) {
+      const magL = Math.hypot(L.cR, L.cG, L.cB);
+      const magR = Math.hypot(R.cR, R.cG, R.cB);
+      const cosSim =
+        magL > 4 && magR > 4
+          ? (L.cR * R.cR + L.cG * R.cG + L.cB * R.cB) / (magL * magR)
+          : 0;
+      const thinSat = L.hInk <= R.hInk ? L.sat : R.sat;
+      const thickSat = L.hInk <= R.hInk ? R.sat : L.sat;
+      if ((cosSim >= 0.88 && thinSat < thickSat) || width <= 780) {
+        isSubsampledThinStroke = true;
+      }
+    }
+
     const tightThreshold = isNonJpeg || heightRatio <= 1.25;
     const inkHit =
       bothDark &&
+      !isBrandAccentValue &&
+      !isLowQualityLossy &&
+      !isSubsampledThinStroke &&
       (tightThreshold
         ? chromaDist >= 9.0 && rgbDist >= 11.0
         : chromaDist >= 13.0 && rgbDist >= 14.5);

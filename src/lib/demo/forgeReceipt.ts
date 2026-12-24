@@ -229,7 +229,7 @@ function drawBaseReceipt(
   ctx.textAlign = "center";
   ctx.fillStyle = "#4B5563";
   ctx.font = "500 14px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Synthetic test fixture · Fictional account", width / 2, 728);
+  ctx.fillText("Synthetic test fixture — Fictional account", width / 2, 728);
   ctx.fillStyle = "#6B7280";
   ctx.font = "400 13px system-ui, -apple-system, sans-serif";
   ctx.fillText("Verify transfers inside your official wallet app", width / 2, 750);
@@ -490,7 +490,7 @@ export async function generateDoctoredNewsCard(): Promise<GeneratedSampleFile> {
   bCtx.fillStyle = "#94A3B8";
   bCtx.font = "500 14px system-ui, -apple-system, sans-serif";
   bCtx.textAlign = "right";
-  bCtx.fillText("DEC 14, 2026 · MANILA", width - 48, 74);
+  bCtx.fillText("DEC 14, 2026 — MANILA", width - 48, 74);
 
   // White editorial quote card
   drawRoundedRect(bCtx, 48, 124, width - 96, 480, 14);
@@ -523,7 +523,7 @@ export async function generateDoctoredNewsCard(): Promise<GeneratedSampleFile> {
 
   bCtx.fillStyle = "#94A3B8";
   bCtx.font = "500 14px system-ui, -apple-system, sans-serif";
-  bCtx.fillText("metrodispatch.example · Verified Desk", 86, 558);
+  bCtx.fillText("metrodispatch.example — Verified Desk", 86, 558);
 
   // Compress original card heavily as JPEG Q=68 (typical Facebook download)
   const firstPass = await canvasToBytes(baseCanvas, "image/jpeg", 0.68);
@@ -549,7 +549,7 @@ export async function generateDoctoredNewsCard(): Promise<GeneratedSampleFile> {
   ctx.fillText("VIA LINK TOMORROW", 86, 344);
 
   const reSaved = await canvasToBytes(editCanvas, "image/jpeg", 0.97);
-  const tagged = injectJpegComment(reSaved, "Photopea 5.6 · Exported JPEG");
+  const tagged = injectJpegComment(reSaved, "Photopea 5.6 - Exported JPEG");
 
   return {
     id: "doctored-news",

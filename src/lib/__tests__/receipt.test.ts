@@ -406,4 +406,68 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     const croppedRes = auditReceiptText(croppedReal, 1000, 1414, Date.parse("2026-12-24T00:00:00Z"));
     expect(croppedRes.findings).toEqual([]);
   });
+
+  it("red-team: Maya/BPI InstaPay transfers TO GCash do not misclassify as GCash or false-flag alphanumeric Ref IDs", () => {
+    const mayaToGcash = makeOcr([
+      "Maya Bank Transfer",
+      "Destination Bank: GCash",
+      "Amount PHP 2,000.00",
+      "Transfer Fee",
+      "PHP 15.00",
+      "Total PHP 2,015.00",
+      "Reference ID MY9A48201F3",
+      "2026-12-20 14:15",
+    ]);
+    const res = auditReceiptText(mayaToGcash, 1080, 2400, Date.parse("2026-12-24T00:00:00Z"));
+    expect(res.isReceipt).toBe(true);
+    expect(res.flavor).toBe("maya");
+    expect(res.amount).toBe(2000);
+    expect(res.fee).toBe(15);
+    expect(res.total).toBe(2015);
+    expect(res.refNo).toBe("MY9A48201F3");
+    expect(res.dateText).toBe("2026-12-20 14:15");
+    expect(res.findings).toEqual([]);
+
+    const bpiToGcash = makeOcr([
+      "BPI InstaPay Transfer Successful",
+      "To: GCash 09171234567",
+      "Amount PHP 1,000.00",
+      "Transfer Fee",
+      "No fee",
+      "Total PHP 1,000.00",
+      "Reference No. BPI98421034",
+      "2026-02-30 09:00",
+    ]);
+    const bpiRes = auditReceiptText(bpiToGcash, 1080, 2400, Date.parse("2026-12-24T00:00:00Z"));
+    expect(bpiRes.flavor).toBe("generic");
+    expect(bpiRes.fee).toBe(0);
+    // Impossible ISO calendar date 2026-02-30 IS caught, while valid BPI Ref is NOT falsely flagged as GCash
+    expect(bpiRes.findings.some((f) => f.code === "INVALID_REF_FORMAT")).toBe(false);
+    expect(bpiRes.findings.some((f) => f.code === "FUTURE_OR_INVALID_DATE")).toBe(true);
+  });
+
+  it("red-team: baselineAudit does not false-flag mixed-case alphanumeric Ref IDs or ISO dates", () => {
+    const W = 240;
+    const H = 120;
+    const rgba = new Uint8ClampedArray(W * H * 4);
+    rgba.fill(255);
+    const bbox = { x0: 14, y0: 32, x1: 210, y1: 78 };
+
+    // Paint mixed-case Ref ID glyphs where lowercase letters have 21px x-height and digits have 30px cap height
+    const baseBottom = 70;
+    for (let d = 0; d < 8; d++) {
+      const x0 = 20 + d * 20;
+      const h = d === 0 || d === 2 || d === 7 ? 21 : 30;
+      for (let y = baseBottom - h; y < baseBottom; y++) {
+        for (let x = x0; x < x0 + 12; x++) {
+          const p = (y * W + x) * 4;
+          rgba[p] = 15;
+          rgba[p + 1] = 23;
+          rgba[p + 2] = 42;
+          rgba[p + 3] = 255;
+        }
+      }
+    }
+    expect(measureInkGlyphDrift(rgba, W, H, bbox, "m8a4902p")).toBeNull();
+  });
 });

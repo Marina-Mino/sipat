@@ -385,4 +385,74 @@ describe("binaryInject + binaryWalker round-trip", () => {
     expect(iosReport.binary.pngDpi).toBe(144);
     expect(iosReport.hasSuspiciousSignal).toBe(false);
   });
+
+  it("red-team: raw binary JPEG EXIF MakerNotes with 'xai'/'firefly' do not false-flag AI provenance, while explicit XMP disclosures still trigger", () => {
+    const enc = new TextEncoder();
+    const makeApp1Jpeg = (payload: Uint8Array) => {
+      const segLen = payload.length + 2;
+      const buf = new Uint8Array(2 + 2 + segLen + 2);
+      const v = new DataView(buf.buffer);
+      buf[0] = 0xff;
+      buf[1] = 0xd8;
+      buf[2] = 0xff;
+      buf[3] = 0xe1; // APP1
+      v.setUint16(4, segLen, false);
+      buf.set(payload, 6);
+      buf[6 + payload.length] = 0xff;
+      buf[7 + payload.length] = 0xd9;
+      return buf;
+    };
+
+    // Real camera EXIF binary MakerNote blob accidentally containing ASCII "xai" and "Firefly Cafe"
+    const cameraExif = makeApp1Jpeg(
+      enc.encode("Exif\x00\x00II*\x00MakerNote\x00xai\x00Firefly Cafe Manila\x00recraft")
+    );
+    const cameraRes = walkImageBinary(cameraExif.buffer, "IMG_2026.jpg");
+    expect(cameraRes.aiProvenanceHits).toEqual([]);
+
+    // Explicit Adobe Firefly / x.ai disclosure inside XMP XML MUST still trigger
+    const xmpAi = makeApp1Jpeg(
+      enc.encode(
+        'http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta><rdf:Description xmp:CreatorTool="Adobe Firefly 3"/></x:xmpmeta>'
+      )
+    );
+    const aiRes = walkImageBinary(xmpAi.buffer, "firefly.jpg");
+    expect(aiRes.aiProvenanceHits.length).toBe(1);
+    expect(aiRes.aiProvenanceHits[0].generator).toBe("Adobe Firefly");
+  });
+
+  it("red-team: compressed PNG iTXt (compressionFlag=1) is not scanned as garbled ASCII text", () => {
+    const base = buildMinimalPng(540, 820);
+    // Build spec PNG iTXt chunk: keyword="XML:com.adobe.xmp\0" + compFlag=1 + compMethod=0 + lang\0 + trans\0 + fake zlib bytes
+    const enc = new TextEncoder();
+    const kw = enc.encode("XML:com.adobe.xmp");
+    const fakeZlib = enc.encode("\x78\x9cCanvaFakeCompressedNoise");
+    const payload = new Uint8Array(kw.length + 1 + 1 + 1 + 1 + 1 + fakeZlib.length);
+    payload.set(kw, 0);
+    payload[kw.length] = 0; // null
+    payload[kw.length + 1] = 1; // compressionFlag = 1 (compressed)
+    payload[kw.length + 2] = 0; // compressionMethod = 0
+    payload[kw.length + 3] = 0; // empty languageTag
+    payload[kw.length + 4] = 0; // empty translatedKeyword
+    payload.set(fakeZlib, kw.length + 5);
+
+    const chunk = new Uint8Array(12 + payload.length);
+    const v = new DataView(chunk.buffer);
+    v.setUint32(0, payload.length, false);
+    chunk.set(enc.encode("iTXt"), 4);
+    chunk.set(payload, 8);
+    v.setUint32(8 + payload.length, crc32(chunk.subarray(4, 8 + payload.length)), false);
+
+    const png = new Uint8Array(base.length + chunk.length);
+    png.set(base.subarray(0, 33), 0);
+    png.set(chunk, 33);
+    png.set(base.subarray(33), 33 + chunk.length);
+
+    const res = walkImageBinary(png.buffer, "compressed-itxt.png");
+    expect(res.textEntries).toEqual([]);
+    expect(res.editorHits).toEqual([]);
+    expect(res.segments.some((s) => s.code === "iTXt" && s.preview?.includes("compressed"))).toBe(
+      true
+    );
+  });
 });

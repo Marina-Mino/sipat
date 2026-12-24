@@ -421,4 +421,76 @@ describe("pixel forensics engine", () => {
     // At higher gain, pixel index 1 (scalar=40) should shift toward warmer/brighter LUT colors
     expect(high[4] + high[5] + high[6]).not.toBe(low[4] + low[5] + low[6]);
   });
+
+  it("red-team: textForensics ignores BDO/BPI brand-accent values and Q72 4:2:0 thin-vs-bold desaturation, while catching off-white lower-card splices", () => {
+    const W = 400;
+    const H = 640;
+
+    // 1. Authentic BDO/BPI receipt: neutral charcoal label (#111827) + vivid dark brand blue (#0033A0) -> CLEAN
+    const bdoAccent = makeSolidRgba(W, H, 255, 255, 255);
+    for (let dx = 0; dx < 90; dx += 18) {
+      paintRect(bdoAccent, W, 42 + dx, 240, 10, 22, 17, 24, 39);
+      paintRect(bdoAccent, W, 270 + dx, 240, 10, 22, 0, 51, 160);
+    }
+    expect(detectTextSpliceHotspots(bdoAccent, W, H, { isNonJpeg: true })).toEqual([]);
+
+    // 2. Heavily recompressed chat JPEG (Q72) where thin label desaturated toward gray vs thick bold navy total -> CLEAN
+    const tripleJpeg = makeSolidRgba(W, H, 255, 255, 255);
+    for (let dx = 0; dx < 90; dx += 18) {
+      paintRect(tripleJpeg, W, 42 + dx, 240, 8, 16, 36, 42, 54);
+      paintRect(tripleJpeg, W, 260 + dx, 234, 12, 28, 10, 39, 87);
+    }
+    expect(
+      detectTextSpliceHotspots(tripleJpeg, W, H, {
+        isNonJpeg: false,
+        jpegEstimatedQuality: 72,
+      })
+    ).toEqual([]);
+    // Even at Q79, same-hue thin-vs-bold 4:2:0 attenuation must stay clean
+    expect(
+      detectTextSpliceHotspots(tripleJpeg, W, H, {
+        isNonJpeg: false,
+        jpegEstimatedQuality: 79,
+      })
+    ).toEqual([]);
+
+    // 3. Off-white bank card (#F5F8FF) with lower-card Total at y=68% spliced in pure black over navy -> CAUGHT
+    const offWhiteSplice = makeSolidRgba(W, H, 245, 248, 255);
+    for (let dx = 0; dx < 90; dx += 18) {
+      paintRect(offWhiteSplice, W, 42 + dx, 430, 10, 22, 10, 39, 87);
+      paintRect(offWhiteSplice, W, 270 + dx, 430, 10, 22, 0, 0, 0);
+    }
+    const offWhitePins = detectTextSpliceHotspots(offWhiteSplice, W, H, { isNonJpeg: true });
+    expect(offWhitePins.length).toBe(1);
+    expect(offWhitePins[0].label).toBe("Ink color mismatch");
+  });
+
+  it("red-team: cardGeometry ignores full-width sticky white bottom footer bars", () => {
+    const W = 400;
+    const H = 640;
+    const withStickyFooter = makeSolidRgba(W, H, 0, 51, 160); // brand blue outer frame
+    paintRect(withStickyFooter, W, 32, 90, 336, 420, 255, 255, 255); // inset white card [32..367]
+    paintRect(withStickyFooter, W, 0, 530, W, 110, 255, 255, 255); // full-width sticky white bottom bar
+    expect(detectCardOverflowHotspots(withStickyFooter, W, H)).toEqual([]);
+  });
+
+  it("red-team: syntheticUi rejects EXIF-stripped camera photos of Dark Mode screens with optical shading", () => {
+    const W = 240;
+    const H = 320;
+    const darkPhoto = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        // Real camera photo of dark screen: gentle optical illumination falloff + sensor noise
+        const shade = Math.round(38 - (y / H) * 18 - (x / W) * 10);
+        const jitter = ((((y * W + x) * 2654435761) >>> 24) % 5) - 2;
+        const v = Math.max(8, Math.min(54, shade + jitter));
+        const p = (y * W + x) * 4;
+        darkPhoto[p] = v;
+        darkPhoto[p + 1] = v;
+        darkPhoto[p + 2] = v;
+        darkPhoto[p + 3] = 255;
+      }
+    }
+    expect(analyzeSyntheticUiSurface(darkPhoto, W, H).flagged).toBe(false);
+  });
 });
