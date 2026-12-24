@@ -41,7 +41,8 @@ export interface ReceiptFinding {
   code:
     | "AMOUNT_TOTAL_MISMATCH"
     | "INVALID_REF_FORMAT"
-    | "FUTURE_OR_INVALID_DATE";
+    | "FUTURE_OR_INVALID_DATE"
+    | "NON_MOBILE_CHROME_ASPECT";
   severity: Severity;
   detail: string;
   box?: NormalizedBox;

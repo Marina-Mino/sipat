@@ -695,7 +695,7 @@ export function renderProofCardCanvas(
       ctx.textAlign = "left";
       ctx.fillStyle = pal.textPrimary;
       ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(`${t.lenses[pin.lens].label} anomaly`, rx + 39, curY);
+      ctx.fillText(pin.label ?? `${t.lenses[pin.lens].label} anomaly`, rx + 39, curY);
 
       ctx.textAlign = "right";
       ctx.fillStyle = pal.textSecondary;
@@ -736,6 +736,13 @@ export function renderProofCardCanvas(
   const isAiFlagged =
     aiProv?.origin === "ai-generated" || aiProv?.origin === "ai-edited";
   const hasMetaAlert = Boolean(input.metadata?.hasSuspiciousSignal);
+  const nonEditorAlert = input.metadata?.findings.find(
+    (f) =>
+      (f.severity === "high" || f.severity === "medium") &&
+      f.code !== "AI_GENERATED_PROVENANCE" &&
+      f.code !== "AI_EDITED_PROVENANCE" &&
+      f.code !== "EDITOR_SIGNATURE"
+  );
   drawFeatureHeader(
     ctx,
     rx,
@@ -751,7 +758,10 @@ export function renderProofCardCanvas(
           ? "Gawang AI"
           : "AI generated"
       : hasMetaAlert
-        ? (input.metadata?.binary.editorHits[0]?.editor ?? "Flagged")
+        ? (input.metadata?.binary.editorHits[0]?.editor ??
+          (nonEditorAlert?.code === "SYNTHETIC_EXPORT_DPI"
+            ? "Export header"
+            : "Flagged"))
         : input.locale === "fil"
           ? "Malinis"
           : "Clean",
@@ -777,6 +787,11 @@ export function renderProofCardCanvas(
     ctx.fillStyle = pal.textPrimary;
     ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(t.metadataEditorHit(hit.editor, hit.source), rx + 13, curY);
+    curY += 23;
+  } else if (nonEditorAlert) {
+    ctx.fillStyle = pal.textPrimary;
+    ctx.font = '500 14.5px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(nonEditorAlert.detail, rx + 13, curY);
     curY += 23;
   } else {
     ctx.fillStyle = pal.textSecondary;

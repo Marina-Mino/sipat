@@ -331,4 +331,79 @@ describe("PH e-wallet receipt math & typography baseline auditor", () => {
     expect(res.total).toBe(500);
     expect(res.findings.some((f) => f.code === "AMOUNT_TOTAL_MISMATCH")).toBe(true);
   });
+
+  it("ignores iOS status-bar clock/arrow tokens and GForest unit lines (279g) in baseline audit", () => {
+    const W = 1284;
+    const H = 2778;
+    const lines = [
+      // iOS status bar at y=2% where "8:25 ◀" is misread as "8254" with shifted glyph height
+      {
+        text: "8254 5G 87",
+        confidence: 80,
+        bbox: { x0: 100, y0: 48, x1: 1180, y1: 92 },
+        words: [
+          {
+            text: "8254",
+            confidence: 80,
+            bbox: { x0: 110, y0: 48, x1: 240, y1: 92 },
+            symbols: [
+              { text: "8", confidence: 90, bbox: { x0: 110, y0: 50, x1: 135, y1: 90 } },
+              { text: "2", confidence: 90, bbox: { x0: 140, y0: 50, x1: 165, y1: 90 } },
+              { text: "5", confidence: 90, bbox: { x0: 170, y0: 50, x1: 195, y1: 90 } },
+              { text: "4", confidence: 70, bbox: { x0: 205, y0: 38, x1: 235, y1: 78 } },
+            ],
+          },
+        ],
+      },
+      // GForest eco banner where "279g" descender drops +6px below baseline
+      {
+        text: "2799 (gCO2e)",
+        confidence: 82,
+        bbox: { x0: 220, y0: 2040, x1: 520, y1: 2088 },
+        words: [
+          {
+            text: "2799",
+            confidence: 82,
+            bbox: { x0: 220, y0: 2040, x1: 340, y1: 2088 },
+            symbols: [
+              { text: "2", confidence: 90, bbox: { x0: 220, y0: 2042, x1: 245, y1: 2080 } },
+              { text: "7", confidence: 90, bbox: { x0: 250, y0: 2042, x1: 275, y1: 2080 } },
+              { text: "9", confidence: 90, bbox: { x0: 280, y0: 2042, x1: 305, y1: 2080 } },
+              { text: "9", confidence: 70, bbox: { x0: 310, y0: 2050, x1: 335, y1: 2088 } },
+            ],
+          },
+        ],
+      },
+    ];
+    const base = auditTypographyBaselines(lines, W, H);
+    expect(base.anomalies).toEqual([]);
+  });
+
+  it("flags full-screen uncropped mobile wallet chrome rendered at non-phone A4 aspect ratio while allowing cropped receipts", () => {
+    const fullScreenFake = makeOcr([
+      "Express Send",
+      "Sent via GCash",
+      "Amount 1,000.00",
+      "Total Amount Sent ₱1,000.00",
+      "Ref No. 4047048299158 Nov 9, 2026 8:25 AM",
+      "Download Share Receipt",
+    ]);
+    // Uncropped full-screen chrome at A4 1000x1414 (0.707) -> FLAGGED
+    const fakeRes = auditReceiptText(fullScreenFake, 1000, 1414, Date.parse("2026-12-24T00:00:00Z"));
+    expect(fakeRes.findings.some((f) => f.code === "NON_MOBILE_CHROME_ASPECT")).toBe(true);
+
+    // Same full-screen chrome on a real iPhone 1284x2778 (0.462) -> CLEAN
+    const realPhoneRes = auditReceiptText(fullScreenFake, 1284, 2778, Date.parse("2026-12-24T00:00:00Z"));
+    expect(realPhoneRes.findings).toEqual([]);
+
+    // Cropped real receipt at 1000x1414 (no Download/Share Receipt footer) -> CLEAN
+    const croppedReal = makeOcr([
+      "Sent via GCash",
+      "Amount 1,000.00",
+      "Total Amount Sent ₱1,000.00",
+      "Ref No. 4047048299158 Nov 9, 2026 8:25 AM",
+    ]);
+    const croppedRes = auditReceiptText(croppedReal, 1000, 1414, Date.parse("2026-12-24T00:00:00Z"));
+    expect(croppedRes.findings).toEqual([]);
+  });
 });

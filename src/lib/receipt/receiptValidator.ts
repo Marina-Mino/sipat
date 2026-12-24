@@ -408,6 +408,28 @@ export function auditReceiptText(
     }
   }
 
+  // 4. Full-Screen Mobile Chrome vs Non-Phone Aspect Ratio Contradiction:
+  // When BOTH the top full-screen header AND bottom full-screen action bar are present
+  // (confirming an uncropped screen capture, NOT a cropped receipt), real smartphones
+  // never render full-bleed A4/desktop aspect ratios (w/h >= 0.64; phones are 0.42-0.58).
+  const hasFullScreenMobileChrome =
+    /\b(?:express\s+send|send\s+money)\b/i.test(ocr.text) &&
+    /\bdownload\b/i.test(ocr.text) &&
+    /\bshare(?:\s+receipt)?\b/i.test(ocr.text);
+  if (
+    hasFullScreenMobileChrome &&
+    imageWidth > 0 &&
+    imageHeight > 0 &&
+    imageWidth / imageHeight >= 0.64
+  ) {
+    findings.push({
+      id: "receipt-non-mobile-aspect",
+      code: "NON_MOBILE_CHROME_ASPECT",
+      severity: "medium",
+      detail: `Full-screen mobile UI at non-phone aspect (${imageWidth}×${imageHeight})`,
+    });
+  }
+
   return {
     isReceipt,
     flavor,

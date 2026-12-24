@@ -230,7 +230,7 @@ export function EvidenceDrawer({
                     >
                       {i + 1}
                     </span>
-                    <span>{t.lenses[pin.lens].label} anomaly</span>
+                    <span>{pin.label ?? `${t.lenses[pin.lens].label} anomaly`}</span>
                   </span>
                   <span className="text-[12px] font-medium tabular-nums text-[var(--text-secondary)]">
                     z = {pin.zScore.toFixed(1)}
@@ -297,7 +297,10 @@ export function EvidenceDrawer({
                     ? "Gawang AI"
                     : "AI generated"
                 : hasMetadataAlert
-                  ? (metadata?.binary.editorHits[0]?.editor ?? "Flagged")
+                  ? (metadata?.binary.editorHits[0]?.editor ??
+                    (metadata?.findings.some((f) => f.code === "SYNTHETIC_EXPORT_DPI")
+                      ? "Export header"
+                      : "Flagged"))
                   : locale === "fil"
                     ? "Malinis"
                     : "Clean"}
@@ -326,6 +329,27 @@ export function EvidenceDrawer({
                     {t.metadataEditorHit(hit.editor, hit.source)}
                   </p>
                 ))
+              ) : metadata.findings.some(
+                  (f) =>
+                    (f.severity === "high" || f.severity === "medium") &&
+                    f.code !== "AI_GENERATED_PROVENANCE" &&
+                    f.code !== "AI_EDITED_PROVENANCE"
+                ) ? (
+                metadata.findings
+                  .filter(
+                    (f) =>
+                      (f.severity === "high" || f.severity === "medium") &&
+                      f.code !== "AI_GENERATED_PROVENANCE" &&
+                      f.code !== "AI_EDITED_PROVENANCE"
+                  )
+                  .map((finding) => (
+                    <p
+                      key={finding.id}
+                      className="text-[13px] font-medium text-[var(--text-primary)] leading-snug"
+                    >
+                      {finding.detail}
+                    </p>
+                  ))
               ) : !isAiFlagged ? (
                 <p className="text-[13px] text-[var(--text-secondary)]">
                   {t.metadataClean}
@@ -503,7 +527,9 @@ export function EvidenceDrawer({
                       >
                         {finding.code === "INVALID_REF_FORMAT"
                           ? t.receiptBadRef(receipt.refNo ?? "")
-                          : t.receiptBadDate(receipt.dateText ?? "")}
+                          : finding.code === "NON_MOBILE_CHROME_ASPECT"
+                            ? finding.detail
+                            : t.receiptBadDate(receipt.dateText ?? "")}
                       </p>
                     ))}
                 </div>

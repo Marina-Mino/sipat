@@ -58,7 +58,24 @@ export function computeChromaEdgeScalar(
         0.25;
       const chromaDiff = Math.abs(cCenter - cAvg) * 10;
 
-      out[row + x] = Math.min(255, chromaDiff * 1.45 + cCenter * 1.15 + edge);
+      // Amplify localized near-white JPEG Cb/Cr ringing halos (ignoring uniform tinted card stubs like #F5F8FF)
+      const p = (row + x) * 4;
+      const lVal = luma[row + x];
+      let ringingBoost = 0;
+      if (lVal >= 234 && Math.abs(cCenter - cAvg) >= 0.45) {
+        const r = rgba[p];
+        const g = rgba[p + 1];
+        const b = rgba[p + 2];
+        const sp = Math.max(r, g, b) - Math.min(r, g, b);
+        if (sp >= 2) {
+          ringingBoost = Math.min(205, sp * 30);
+        }
+      }
+
+      out[row + x] = Math.min(
+        255,
+        Math.max(chromaDiff * 1.45 + cCenter * 1.15 + edge, ringingBoost)
+      );
     }
   }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { detectCardOverflowHotspots } from "../forensics/cardGeometry";
 import { computeChromaEdgeScalar } from "../forensics/chroma";
 import { computeCoverUpScalar } from "../forensics/coverup";
 import { computeElaScalar } from "../forensics/ela";
@@ -6,6 +7,7 @@ import { detectHotspots } from "../forensics/hotspots";
 import { computeNoiseScalar } from "../forensics/noise";
 import { renderScalarToRgba } from "../forensics/palette";
 import { analyzeSyntheticUiSurface } from "../forensics/syntheticUi";
+import { detectTextSpliceHotspots } from "../forensics/textForensics";
 
 function makeSolidRgba(
   width: number,
@@ -351,6 +353,64 @@ describe("pixel forensics engine", () => {
     expect(pins[0].cx).toBeGreaterThan(0.5);
     expect(pins[0].cy).toBeGreaterThan(0.28);
     expect(pins[0].cy).toBeLessThan(0.52);
+  });
+
+  it("detectTextSpliceHotspots catches #FFFFFF-on-#FFFFFF ink mismatches and JPEG halo splices while ignoring gray-label UIs", () => {
+    const W = 400;
+    const H = 600;
+
+    // 1. Authentic uniform GCash navy ink row (#0A2757 left & right) -> CLEAN
+    const clean = makeSolidRgba(W, H, 255, 255, 255);
+    for (let dx = 0; dx < 90; dx += 18) {
+      paintRect(clean, W, 42 + dx, 210, 10, 22, 10, 39, 87);
+      paintRect(clean, W, 270 + dx, 210, 10, 22, 10, 39, 87);
+    }
+    expect(detectTextSpliceHotspots(clean, W, H, { isNonJpeg: true })).toEqual([]);
+
+    // 2. Authentic gray-label (#6B7280) + dark-value (#0F172A) Maya/BPI row -> CLEAN
+    const grayLabel = makeSolidRgba(W, H, 255, 255, 255);
+    for (let dx = 0; dx < 90; dx += 18) {
+      paintRect(grayLabel, W, 42 + dx, 210, 10, 22, 107, 114, 128);
+      paintRect(grayLabel, W, 270 + dx, 210, 10, 22, 15, 23, 42);
+    }
+    expect(detectTextSpliceHotspots(grayLabel, W, H, { isNonJpeg: true })).toEqual([]);
+
+    // 3. Forged #FFFFFF cover-up + #000000 typed amount on GCash navy row -> Ink color mismatch
+    const wrongInk = makeSolidRgba(W, H, 255, 255, 255);
+    for (let dx = 0; dx < 90; dx += 18) {
+      paintRect(wrongInk, W, 42 + dx, 210, 10, 22, 10, 39, 87);
+      paintRect(wrongInk, W, 270 + dx, 210, 10, 22, 0, 0, 0);
+    }
+    const inkPins = detectTextSpliceHotspots(wrongInk, W, H, { isNonJpeg: true });
+    expect(inkPins.length).toBe(1);
+    expect(inkPins[0].label).toBe("Ink color mismatch");
+
+    // 4. Forged #FFFFFF cover-up + exact-ink JPEG digits carrying chroma ringing halo on PNG -> Text halo splice
+    const haloSplice = new Uint8ClampedArray(clean);
+    // Paint subtle near-white JPEG Cb/Cr ringing halo (255,255,250) around right-side digits ONLY
+    paintRect(haloSplice, W, 262, 204, 112, 34, 255, 255, 250);
+    for (let dx = 0; dx < 90; dx += 18) {
+      paintRect(haloSplice, W, 270 + dx, 210, 10, 22, 10, 39, 87);
+    }
+    const haloPins = detectTextSpliceHotspots(haloSplice, W, H, { isNonJpeg: true });
+    expect(haloPins.length).toBe(1);
+    expect(haloPins[0].label).toBe("Text halo splice");
+  });
+
+  it("detectCardOverflowHotspots catches broken AI/SVG card edge overflows while staying clean on clipped cards", () => {
+    const W = 400;
+    const H = 560;
+    const clean = makeSolidRgba(W, H, 11, 79, 209); // blue frame
+    paintRect(clean, W, 32, 80, 336, 400, 255, 255, 255); // clipped white card [32..367]
+    expect(detectCardOverflowHotspots(clean, W, H)).toEqual([]);
+
+    // Sawtooth glitch spilling 26px outside right card edge [368..393] across 14 rows
+    const broken = new Uint8ClampedArray(clean);
+    paintRect(broken, W, 366, 466, 28, 14, 255, 255, 255);
+    const pins = detectCardOverflowHotspots(broken, W, H);
+    expect(pins.length).toBe(1);
+    expect(pins[0].label).toBe("Card edge overflow");
+    expect(pins[0].cx).toBeGreaterThan(0.85);
   });
 
   it("renderScalarToRgba scales output pixels with gain", () => {

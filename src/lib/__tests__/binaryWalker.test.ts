@@ -352,4 +352,37 @@ describe("binaryInject + binaryWalker round-trip", () => {
     );
     expect(comfyRes.aiProvenanceHits[0]?.generator).toBe("ComfyUI");
   });
+
+  it("flags synthetic non-device PNG export DPI (<45 DPI in pHYs) while leaving iOS 144 DPI clean", async () => {
+    const injectPhys = (base: Uint8Array, pxPerMeter: number) => {
+      // Insert a 9-byte pHYs chunk right after the 33-byte PNG signature + IHDR
+      const chunk = new Uint8Array(12 + 9);
+      const v = new DataView(chunk.buffer);
+      v.setUint32(0, 9, false);
+      chunk[4] = 0x70; // p
+      chunk[5] = 0x48; // H
+      chunk[6] = 0x59; // Y
+      chunk[7] = 0x73; // s
+      v.setUint32(8, pxPerMeter, false);
+      v.setUint32(12, pxPerMeter, false);
+      chunk[16] = 1; // meters
+      const out = new Uint8Array(base.length + chunk.length);
+      out.set(base.subarray(0, 33), 0);
+      out.set(chunk, 33);
+      out.set(base.subarray(33), 33 + chunk.length);
+      return out;
+    };
+
+    const base = buildMinimalPng(1000, 1414);
+    const fake25 = injectPhys(base, 1000); // 25 DPI (headless SVG/HTML template export)
+    const fakeReport = await inspectImageMetadata(fake25.buffer, "template.png");
+    expect(fakeReport.binary.pngDpi).toBe(25);
+    expect(fakeReport.hasSuspiciousSignal).toBe(true);
+    expect(fakeReport.findings.some((f) => f.code === "SYNTHETIC_EXPORT_DPI")).toBe(true);
+
+    const ios144 = injectPhys(base, 5669); // 144 DPI (real iOS screenshot)
+    const iosReport = await inspectImageMetadata(ios144.buffer, "ios-real.png");
+    expect(iosReport.binary.pngDpi).toBe(144);
+    expect(iosReport.hasSuspiciousSignal).toBe(false);
+  });
 });

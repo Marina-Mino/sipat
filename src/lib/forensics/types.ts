@@ -25,6 +25,8 @@ export interface HotspotPin extends NormalizedBox {
   peakEnergy: number;
   lens: LensId;
   severity: "high" | "medium";
+  /** Optional concise forensic cause label (e.g. "Ink color mismatch", "Text halo splice", "Card edge overflow") */
+  label?: string;
 }
 
 export interface SyntheticUiReport {

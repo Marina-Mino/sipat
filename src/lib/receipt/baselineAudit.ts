@@ -267,10 +267,21 @@ export function auditWordSymbolsBaseline(
   };
 }
 
-function isDateOrPhoneToken(text: string): boolean {
-  if (/[•*+]/.test(text)) return true;
-  if (/^\d{1,2}:\d{2}/.test(text)) return true;
-  if (/^20\d{2}$/.test(text)) return true;
+const NON_FINANCIAL_BASELINE_LINE_RE =
+  /\b(?:gforest|gco[2z]e|co2|carbon|footprint|battery|wifi|5g|4g|lte|download|share\s+receipt|available\s+bal|remaining|rewards?|points|cashback)\b/i;
+
+const FINANCIAL_OR_REF_LINE_RE =
+  /\b(?:amount|total|fee|charge|ref(?:erence)?|transaction|sent|paid|php)\b|₱/i;
+
+function isNonFinancialNumericToken(text: string): boolean {
+  const trimmed = text.trim();
+  if (/[•*+%]/.test(trimmed)) return true;
+  if (/^\d{1,2}:\d{2}/.test(trimmed)) return true;
+  if (/^20\d{2}$/.test(trimmed)) return true;
+  // Unit-suffixed measurements like "279g", "5G", "12MB", "459g" (lowercase descenders like 'g' misread as '9')
+  if (/\d+[a-zA-Z]{1,3}$/.test(trimmed) && !/^(?:PHP|Php|₱)/i.test(trimmed)) {
+    return true;
+  }
   return false;
 }
 
@@ -293,12 +304,28 @@ export function auditTypographyBaselines(
   let maxDriftPx = 0;
 
   for (const line of lines) {
-    // Skip phone number rows (+63, 09xx, masked dots)
-    if (/\+63|\b09\d{2}[\s.-]*\d{3}|[•*]{2,}/.test(line.text)) continue;
+    // Skip phone OS status bar (clock, 5G, battery icons) and bottom home/action bar chrome
+    const lineCenterY = (line.bbox.y0 + line.bbox.y1) * 0.5;
+    if (
+      imageHeight >= 400 &&
+      (lineCenterY < imageHeight * 0.065 || lineCenterY > imageHeight * 0.9)
+    ) {
+      continue;
+    }
 
-    // Collect numeric words on the line (excluding date/time/phone tokens)
+    // Skip phone number rows (+63, 09xx, masked dots) and eco/reward banner lines (e.g. "279g (gCO2e)")
+    if (
+      /\+63|\b09\d{2}[\s.-]*\d{3}|[•*]{2,}/.test(line.text) ||
+      NON_FINANCIAL_BASELINE_LINE_RE.test(line.text)
+    ) {
+      continue;
+    }
+
+    const isLabeledFinancialLine = FINANCIAL_OR_REF_LINE_RE.test(line.text);
+
+    // Collect numeric words on the line (excluding date/time/phone/unit tokens)
     const rawNumericWords = line.words
-      .filter((w) => /\d/.test(w.text) && !isDateOrPhoneToken(w.text))
+      .filter((w) => /\d/.test(w.text) && !isNonFinancialNumericToken(w.text))
       .sort((a, b) => a.bbox.x0 - b.bbox.x0);
     if (rawNumericWords.length === 0) continue;
 
@@ -326,6 +353,13 @@ export function auditTypographyBaselines(
       const joinedText = cluster.map((w) => w.text).join(" ");
       const totalDigits = joinedText.replace(/\D/g, "").length;
       if (totalDigits < 4) continue;
+
+      // Require clusters on unlabeled lines to look like formatted money (1,000 / 500.00) or >=6-digit Ref IDs
+      // so random 4-5 digit OCR noise (e.g. "279g" -> "2799", timestamps) never false-flags.
+      const looksFormattedMoney = /[.,]\d{2,3}\b|₱|PHP/i.test(joinedText);
+      if (!isLabeledFinancialLine && !looksFormattedMoney && totalDigits < 6) {
+        continue;
+      }
 
       lineChecked = true;
       const mergedWord: OcrWord = {

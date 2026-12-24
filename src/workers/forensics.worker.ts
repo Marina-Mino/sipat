@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import { detectCardOverflowHotspots } from "../lib/forensics/cardGeometry";
 import { computeChromaEdgeScalar } from "../lib/forensics/chroma";
 import { computeCoverUpScalar } from "../lib/forensics/coverup";
 import { computeElaScalar } from "../lib/forensics/ela";
@@ -7,6 +8,7 @@ import { detectHotspots, mergeMultiLensHotspots } from "../lib/forensics/hotspot
 import { computeNoiseScalar } from "../lib/forensics/noise";
 import { renderScalarToRgba } from "../lib/forensics/palette";
 import { analyzeSyntheticUiSurface } from "../lib/forensics/syntheticUi";
+import { detectTextSpliceHotspots } from "../lib/forensics/textForensics";
 import type {
   ForensicsWorkerRequest,
   ForensicsWorkerResponse,
@@ -55,13 +57,19 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
       for (let i = 0; i < elaScalar.length; i++) elaSum += elaScalar[i];
       const elaMeanEnergy = elaScalar.length > 0 ? elaSum / elaScalar.length : 0;
 
-      // Detect localized hotspots: row-relative Cover-Up catches localized paint-over patches
-      // on both light & dark receipts; ELA auto-pins run only on mid/high-quality JPEGs
-      // (non-JPEG containers like PNG/WebP and <=Q76 chat-recompressed JPEGs stay visual-only).
+      // Detect localized hotspots across complementary physics:
+      // 1. Row-relative Cover-Up X-Ray (off-white / charcoal paint-over patches)
+      // 2. Same-row text ink chromaticity & bidirectional JPEG halo ringing (#FFFFFF splices)
+      // 3. Receipt card boundary containment (broken AI/SVG sawtooth or card edge overflows)
+      // 4. Mid/high-quality JPEG Error Level Analysis
       const coverPins = detectHotspots(coverupScalar, width, height, "coverup", {
         zThreshold: 2.75,
         minTileEnergy: 48,
       });
+      const textPins = detectTextSpliceHotspots(orig, width, height, {
+        isNonJpeg,
+      });
+      const geomPins = detectCardOverflowHotspots(orig, width, height);
       const skipAutoEla =
         isNonJpeg ||
         (jpegEstimatedQuality !== null && jpegEstimatedQuality <= 76);
@@ -71,7 +79,10 @@ self.onmessage = (event: MessageEvent<ForensicsWorkerRequest>) => {
             zThreshold: 3.1,
             minTileEnergy: 48,
           });
-      const hotspots = mergeMultiLensHotspots([coverPins, elaPins], 4);
+      const hotspots = mergeMultiLensHotspots(
+        [coverPins, textPins, geomPins, elaPins],
+        4
+      );
 
       const elaRgba = renderScalarToRgba(elaScalar, gain, "ela");
       const coverupRgba = renderScalarToRgba(coverupScalar, gain, "coverup");

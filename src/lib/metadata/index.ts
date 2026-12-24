@@ -24,6 +24,7 @@ export interface MetadataFinding {
     | "PHOTOSHOP_MARKER"
     | "DATE_MODIFIED"
     | "EXTENSION_MISMATCH"
+    | "SYNTHETIC_EXPORT_DPI"
     | "PNG_ELA_CAVEAT"
     | "LOW_QUALITY_JPEG"
     | "CLEAN_METADATA";
@@ -192,6 +193,22 @@ export async function inspectImageMetadata(
       severity: "medium",
       code: "EXTENSION_MISMATCH",
       detail: `File header is ${binary.format} despite filename`,
+    });
+  }
+
+  // Headless SVG/HTML/template rasterizers (e.g. Cairo/resvg/template generators) frequently write
+  // 1000 px/m (25 DPI) in PNG pHYs — never produced by real iOS (72/144/216 DPI) or Android captures.
+  if (
+    binary.format === "PNG" &&
+    binary.pngDpi !== null &&
+    binary.pngDpi > 0 &&
+    binary.pngDpi < 45
+  ) {
+    findings.push({
+      id: "meta-synthetic-export-dpi",
+      severity: "medium",
+      code: "SYNTHETIC_EXPORT_DPI",
+      detail: `Synthetic raster export header (${binary.pngDpi} DPI in PNG pHYs)`,
     });
   }
 

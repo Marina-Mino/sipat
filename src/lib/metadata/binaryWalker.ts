@@ -43,6 +43,7 @@ export interface BinaryWalkResult {
   hasPhotoshopMarker: boolean;
   hasAdobeMarker: boolean;
   jpegEstimatedQuality: number | null;
+  pngDpi: number | null;
   aspectNote: {
     ratioText: string;
     matchesMobileScreenshot: boolean;
@@ -257,6 +258,7 @@ export function walkImageBinary(
   let hasPhotoshopMarker = false;
   let hasAdobeMarker = false;
   let jpegEstimatedQuality: number | null = null;
+  let pngDpi: number | null = null;
 
   if (format === "PNG") {
     let offset = 8;
@@ -279,10 +281,12 @@ export function walkImageBinary(
         const pxX = view.getUint32(dataStart, false);
         const pxY = view.getUint32(dataStart + 4, false);
         const unit = bytes[dataStart + 8];
-        preview =
-          unit === 1
-            ? `${Math.round(pxX / 39.3701)} DPI`
-            : `${pxX}×${pxY} aspect`;
+        if (unit === 1 && pxX > 0) {
+          pngDpi = Math.round(pxX / 39.3701);
+          preview = `${pngDpi} DPI`;
+        } else {
+          preview = `${pxX}×${pxY} aspect`;
+        }
       } else if (type === "caBX" && length > 0) {
         hasC2paManifest = true;
         const c2paHit = inspectC2paManifestBytes(
@@ -665,6 +669,7 @@ export function walkImageBinary(
     hasPhotoshopMarker,
     hasAdobeMarker,
     jpegEstimatedQuality,
+    pngDpi,
     aspectNote: evaluateAspectRatio(width, height),
   };
 }
